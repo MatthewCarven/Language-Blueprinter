@@ -3,4 +3,4 @@ dist/
 *.log
 .env
 private/
-.claude/settings.local.json
+.claude/

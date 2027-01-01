@@ -1,0 +1,77 @@
+/* Language Blueprinter: looks for builder.js. Everything is under .lb, so it can sit in any page. */
+
+.lb {
+  color-scheme: light dark;
+  --ink: light-dark(#1b2733, #e4eaf0);
+  --quiet: light-dark(#55636f, #9fb0bf);
+  --line: light-dark(#c9d3dc, #3a4854);
+  --paper: light-dark(#ffffff, #1a232b);
+  --raised: light-dark(#f3f6f9, #222d37);
+  --accent: light-dark(#0b57a4, #8cc2ff);
+  --on-accent: light-dark(#ffffff, #0c1c2c);
+  color: var(--ink);
+  font: inherit;
+}
+.lb *, .lb *::before { box-sizing: border-box; }
+.lb button, .lb input, .lb textarea { font: inherit; color: inherit; }
+.lb button { cursor: pointer; }
+.lb button:disabled { cursor: default; opacity: .45; }
+.lb :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.lb-label { display: block; font-weight: 600; margin-bottom: .4rem; }
+.lb-text {
+  display: block; width: 100%; resize: vertical; padding: .7rem .8rem; line-height: 1.5;
+  background: var(--paper); border: 1px solid var(--line); border-radius: 6px;
+}
+.lb-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .6rem 0 1.4rem; }
+.lb-tool, .lb-chip { background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: .35rem .7rem; }
+.lb-tool:hover:enabled, .lb-chip:hover { border-color: var(--accent); }
+.lb-status { margin: 0 0 0 .3rem; color: var(--quiet); min-height: 1.5em; flex: 1 1 16rem; }
+
+/* One hue per block. Its name is always written on it, so colour is never the only sign. */
+.lb-tint { --c: .075; --h: 250; }
+.lb-tint[data-block=who] { --h: 255; }
+.lb-tint[data-block=action] { --h: 28; }
+.lb-tint[data-block=what] { --h: 150; }
+.lb-tint[data-block=toWhom] { --h: 305; }
+.lb-tint[data-block=where] { --h: 200; }
+.lb-tint[data-block=when] { --h: 85; }
+.lb-tint[data-block=how] { --h: 350; }
+.lb-tint[data-block=why] { --h: 120; }
+.lb-tint[data-block=aside], .lb-tint[data-block=none] { --c: .008; }
+
+.lb-sentence + .lb-sentence { margin-top: 1.2rem; padding-top: 1.2rem; border-top: 1px dashed var(--line); }
+.lb-blocks { display: flex; flex-wrap: wrap; gap: .6rem; }
+.lb-block {
+  max-width: 100%; border-radius: 6px; overflow: hidden; background: var(--paper);
+  border: 1.5px solid light-dark(oklch(.72 var(--c) var(--h)), oklch(.5 var(--c) var(--h)));
+}
+.lb-block[data-block=none] { border-style: dashed; }
+.lb-name {
+  display: block; width: 100%; text-align: left; border: 0; padding: .2rem .65rem; font-size: .85rem; font-weight: 600;
+  background: light-dark(oklch(.94 calc(var(--c) * .5) var(--h)), oklch(.32 calc(var(--c) * .7) var(--h)));
+}
+.lb button.lb-name { color: light-dark(oklch(.38 var(--c) var(--h)), oklch(.9 calc(var(--c) * .8) var(--h))); font-size: .85rem; }
+.lb-name:hover { text-decoration: underline; }
+.lb-name:focus-visible { outline-offset: -3px; }
+.lb-words { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .4rem; padding: .35rem .65rem .45rem; font-size: 1.25rem; }
+.lb-word { border: 0; background: none; border-radius: 4px; padding: .1rem .2rem; margin: 0 -.2rem; max-width: calc(100% + .4rem); overflow-wrap: anywhere; }
+.lb-tight { padding-right: 0; margin-right: 0; }
+.lb-word:hover { background: light-dark(oklch(.94 calc(var(--c) * .5) var(--h)), oklch(.32 calc(var(--c) * .7) var(--h))); }
+.lb button.lb-word[aria-expanded=true] { background: var(--accent); color: var(--on-accent); }
+.lb-open { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lb-hint { color: var(--quiet); margin: .7rem 0 0; }
+
+.lb-panel { margin-top: .9rem; padding: .9rem; background: var(--raised); border: 1px solid var(--line); border-radius: 6px; display: grid; gap: .8rem; }
+.lb-row { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin: 0; }
+.lb-row > label, .lb-row-name { flex: 0 0 5.5rem; color: var(--quiet); }
+.lb-chips { flex: 1 1 14rem; display: flex; flex-wrap: wrap; gap: .45rem; }
+.lb-swap { flex: 1 1 10rem; min-width: 0; max-width: 24rem; padding: .4rem .6rem; background: var(--paper); border: 1px solid var(--line); border-radius: 6px; }
+.lb button.lb-main { background: var(--accent); color: var(--on-accent); border: 1px solid var(--accent); border-radius: 6px; padding: .4rem .9rem; font-weight: 600; }
+.lb-chip small { color: var(--quiet); margin-left: .45rem; }
+.lb-chip.lb-tint { border-left: .45rem solid light-dark(oklch(.72 var(--c) var(--h)), oklch(.5 var(--c) var(--h))); }
+.lb button.lb-chip[aria-pressed=true] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 600; }
+
+@media (max-width: 32rem) {
+  .lb-row > label, .lb-row-name { flex-basis: 100%; }
+}

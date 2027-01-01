@@ -6,6 +6,7 @@
 - [x] `git init` this folder and make the GitHub repo (2027-01-01)
 - [ ] Choose a licence. The repo is public, and without one nobody else may reuse the code
 - [ ] Confirm or change the "Proposed" list in WORKLOG.md
+- [ ] **Try the page by hand.** Only Claude has used it so far. Sentences that come out wrong are the most useful thing to note
 
 ## To settle before any code
 - [x] Which blocks a plain English sentence has: first draft in `tests/sentences.json`
@@ -13,16 +14,24 @@
       (2027-01-01, see WORKLOG.md)
 - [ ] When nobody is named as the doer ("I must have been changed"), what goes in "who"?
 
-## First version (proposed)
-- [ ] Type a sentence, see its blocks
-- [ ] Swap a word, and the sentence rewrites itself correctly ("dog sleeps" / "dogs sleep")
-- [ ] Fix a block the program got wrong
-- [ ] Measure it: a set of sentences with known right blocks, and how many it gets
+## First version (done 2027-01-01)
+- [x] Type a sentence, see its blocks
+- [x] Swap a word, and the sentence rewrites itself correctly ("dog sleeps" / "dogs sleep")
+- [x] Fix a block the program got wrong
+- [x] Measure it: a set of sentences with known right blocks, and how many it gets (`npm test`)
 
 ## After that
 - [ ] Teach the rules about sentences with more than one clause: "While she...", "if you...", "..., and Alice looked".
       Check on a new draw from the book (another seed), as the first one has been looked at
+- [ ] "Its" and "their" should follow when who changes
 - [ ] Suggest words for a gap
 - [ ] Search a book with a gap in the sentence
 - [ ] Profiles, so other programs can choose their own blocks and matching
 - [ ] Paragraphs: sentences linked together
+
+## Later ideas
+- [ ] Story checker (Matthew, 2027-01-01). Build up a profile of each character from the blocks: names, what they own, who
+      they're related to, what they've done. Then point out where a name changes by mistake for a stretch and changes back,
+      say "Tom" becoming "Tim" for two pages while still owning Tom's dog.
+    - Needs paragraphs first, and a way to work out who "he" and "she" mean.
+    - It should point out suspicious spots and let the writer decide. A nickname or a new character isn't a mistake.

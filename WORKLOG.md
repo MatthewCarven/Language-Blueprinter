@@ -4,7 +4,7 @@ Named by Matthew on 2027-01-01. It was briefly called English Language Selector.
 
 ## 2027-01-01: Kickoff, shaping the idea
 
-Planning only. No code yet.
+Planning, a comparison of two libraries, then the first working page.
 
 ### Where it came from
 Matthew's starting point: generate sentences and "interpret" them, build sentences and paragraphs visually, then
@@ -79,6 +79,31 @@ What went wrong:
 
 To settle: in "I must have been changed", is "I" the who? By our own rule (who is the doer) nobody is named, and the rules
 left it empty. It was marked as "I", so it counts as a miss for both.
+
+### The first page
+Matthew said go. It's `index.html`, which opens with a double-click: plain scripts, because browsers won't load JavaScript
+modules from a file on disk. `src/blueprinter.js` is the engine, and `src/builder.js` draws it, so other pages can use either.
+
+How it works:
+- A sentence is kept as its words in order, and each word knows its block. Joining them gives back exactly what was typed.
+- Changing a word repairs only what has to follow: the verb, "a" or "an", "this" or "these". The page says what it changed.
+- A block fixed by hand stays fixed while other sentences are edited.
+
+Found while building it:
+- **Short present-tense sentences were badly read, and the test sentences had hidden it**, being mostly past tense.
+  compromise takes the verb in "The cat purrs" for a noun. On two new lists the right action came out in 80 of 118 and 77 of
+  114. Now, when no verb is found, a noun that agrees with the noun before it is taken as the verb: 115 of 118, and 113 of
+  114 on the second list, which the fix wasn't written from. wink-nlp knew the verb in 52 and 46 of them.
+- **compromise's verb spelling can't be trusted**: "purrred", "snoze" for sneezed, "tuck" for ticked. Verb forms now come
+  from spelling rules and a table of irregular verbs. 400 verbs go to every form and back with none wrong. Its plurals were
+  fine, apart from "brother-in-law" (handled) and "axes" (read as the plural of axis).
+- The tests were checked by breaking the engine in 13 places. Each break was noticed.
+
+Known limits:
+- Sentences with more than one clause, as before.
+- "Its" and "their" don't follow: "The cats drank its milk".
+- A plural first word that could be a verb is taken for one: "Lights flicker in the morning".
+- A question that starts with "is" or "has" can't be moved to the future.
 
 ### Possible parts to borrow
 - From flowchart editors: blocks holding several elements, with links to individual elements.

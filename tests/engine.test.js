@@ -1,0 +1,279 @@
+'use strict';
+// Run with: npm test
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const B = require('../src/blueprinter.js');
+
+const load = name => JSON.parse(fs.readFileSync(path.join(__dirname, name), 'utf8')).sentences;
+const key = s => s.toLowerCase().replace(/[^a-z0-9' ]/g, '').split(' ').filter(Boolean).sort().join(' ');
+
+// ---------------------------------------------------------------------------------------------------- nothing is lost
+
+test('reading then writing gives back exactly what was typed', () => {
+  const awkward = [
+    '', ' ', 'Hello', '...', '?!', 'Dogs sleep.  Cats  don\'t.\n\nBirds do!\n', '  leading space and no full stop',
+    'Mr. Smith ran. He fell! "Help," he said.', '“Curly,” she said—it’s ‘fine’.', 'I love it 😀 a lot', 'Costs $5 & 10% more…',
+    'well-known guinea-pig don’t', 'tab\tseparated\r\nwindows line', 'a', 'café naïve Zoë sleeps.', '- a\n- list\n- here', '1. First thing. 2. Second.',
+    'What?? No way!!! Really...', 'e.g. this, i.e. that', "'Tis the dogs' dinner.", 'https://example.com/a?b=c is a link.',
+  ];
+  const all = [...awkward, ...['sentences.json', 'sentences-fresh.json', 'sentences-alice.json'].flatMap(load).map(s => s.text)];
+  for (const text of all) assert.equal(B.write(B.read(text)), text);
+  assert.equal(B.write(B.read(all.join('\n'))), all.join('\n'));
+});
+
+// ---------------------------------------------------------------------------------------------------- reading blocks
+
+function score(name) {
+  let right = 0;
+  for (const s of load(name)) {
+    const doc = B.read(s.text);
+    assert.equal(doc.sentences.length, 1, s.text);
+    const got = B.blocksOf(doc.sentences[0]);
+    const matches = want => Object.keys({ ...want, ...got }).every(b => key(want[b] ?? '') === key(got[b] ?? ''));
+    if ([s.blocks, ...(s.also ?? [])].some(matches)) right++;
+  }
+  return right;
+}
+
+test('it reads as well as it did in the experiment', () => {
+  assert.ok(score('sentences.json') >= 29);
+  assert.ok(score('sentences-fresh.json') >= 25);
+  let right = 0;
+  for (const s of load('sentences-alice.json')) {
+    const got = B.read(s.text).sentences.map(B.blocksOf);
+    if (got.some(g => ['who', 'action'].every(b => s[b].some(a => key(a) === key(g[b] ?? ''))))) right++;
+  }
+  assert.ok(right >= 17, `Alice: ${right}`);
+});
+
+test('short present-tense sentences have the right action', () => {
+  const lists = JSON.parse(fs.readFileSync(path.join(__dirname, 'short-present.json'), 'utf8'));
+  for (const [name, least] of [['first', 115], ['second', 113]]) {
+    const misses = [];
+    let count = 0;
+    for (const [one, many, verbOne, verbMany, object] of lists[name]) {
+      const end = object ? ' ' + object : '';
+      const cases = [[`The ${one} ${verbOne}${end}.`, verbOne], [`The old ${one} ${verbOne}${end} at night.`, verbOne]];
+      if (many !== '-') {
+        cases.push([`The ${many} ${verbMany}${end}.`, verbMany]);
+        cases.push([`${many[0].toUpperCase()}${many.slice(1)} ${verbMany}${end} in the morning.`, verbMany]);
+      }
+      for (const [text, verb] of cases) {
+        count++;
+        if (B.blocksOf(B.read(text).sentences[0]).action !== verb) misses.push(text);
+      }
+    }
+    assert.ok(count - misses.length >= least, `${name}: ${count - misses.length} of ${count}\n${misses.join('\n')}`);
+  }
+});
+
+test('a phrase with no action is not given one', () => {
+  for (const text of ['The kitchen table', 'the old dog', 'A cup of tea', 'hello there my friend', 'Good morning', 'Tom Smith'])
+    assert.equal(B.blocksOf(B.read(text).sentences[0]).action, undefined, text);
+});
+
+// ---------------------------------------------------------------------------------------------------- changing words
+
+const find = (doc, word) => {
+  const i = doc.sentences[0].words.findIndex(w => w.text === word);
+  assert.ok(i >= 0, `"${word}" is not in "${B.write(doc)}"`);
+  return i;
+};
+const swap = (text, word, to) => {
+  const doc = B.read(text);
+  const words = word.split(' ');
+  const i = find(doc, words[0]);
+  return B.write(B.replace(doc, 0, i, i + words.length, to).doc);
+};
+const pick = (text, word, id) => {
+  const doc = B.read(text);
+  const option = B.optionsFor(doc, 0, find(doc, word)).find(o => o.id === id);
+  assert.ok(option, `no "${id}" for "${word}" in "${text}"`);
+  return option.result ? B.write(option.result.doc) : text;
+};
+
+const SWAPS = [
+  // The verb follows who it belongs to.
+  ['The old dog sleeps by the fire.', 'dog', 'dogs', 'The old dogs sleep by the fire.'],
+  ['The old dogs sleep by the fire.', 'dogs', 'cat', 'The old cat sleeps by the fire.'],
+  ['The old dog slept by the fire.', 'dog', 'dogs', 'The old dogs slept by the fire.'],
+  ['The soup is cold.', 'soup', 'drinks', 'The drinks are cold.'],
+  ['The soup was cold.', 'soup', 'drinks', 'The drinks were cold.'],
+  ["The cat doesn't drink milk.", 'cat', 'cats', "The cats don't drink milk."],
+  ['the cat doesnt drink milk', 'cat', 'cats', 'the cats dont drink milk'],
+  ['we havent eaten', 'we', 'he', 'he hasnt eaten'],
+  ['The cat doesn’t drink milk.', 'cat', 'cats', 'The cats don’t drink milk.'],
+  ['He has never eaten sushi.', 'He', 'They', 'They have never eaten sushi.'],
+  ['Does the dog bite?', 'dog', 'dogs', 'Do the dogs bite?'],
+  ['I need a new bike.', 'I', 'She', 'She needs a new bike.'],
+  ['She is happy.', 'She', 'I', 'I am happy.'],
+  ["She isn't happy.", 'She', 'I', 'I am not happy.'],
+  ['The old dog sleeps.', 'The old dog', 'they', 'They sleep.'],
+  ['The dog sleeps.', 'dog', 'dog and cat', 'The dog and cat sleep.'],
+  ['The man with the red hat sells boats.', 'hat', 'hats', 'The man with the red hats sells boats.'],
+  ['The man with the red hat sells boats.', 'man', 'men', 'The men with the red hat sell boats.'],
+  ['The woman who lives next door plays the violin.', 'woman', 'women', 'The women who live next door play the violin.'],
+  ['There is a spider in the bath.', 'spider', 'spiders', 'There are some spiders in the bath.'],
+  ['The dog can sleep.', 'dog', 'dogs', 'The dogs can sleep.'],
+  ['The dog likes the cat.', 'cat', 'cats', 'The dog likes the cats.'],
+  ["I'm cleaning the house.", "I'm", 'she', "She's cleaning the house."],
+  ["I'm cleaning the house.", "I'm", 'they', "They're cleaning the house."],
+  // Little words in front.
+  ['I saw a dog.', 'dog', 'owl', 'I saw an owl.'],
+  ['I saw an owl.', 'owl', 'unicorn', 'I saw a unicorn.'],
+  ['I saw a dog.', 'dog', 'angry dog', 'I saw an angry dog.'],
+  ['I waited a minute.', 'minute', 'hour', 'I waited an hour.'],
+  ['This dog barks.', 'dog', 'dogs', 'These dogs bark.'],
+  // A plain verb takes the form of the one it replaces.
+  ['The old dog slept by the fire.', 'slept', 'doze', 'The old dog dozed by the fire.'],
+  ['The old dog slept by the fire.', 'slept', 'eat', 'The old dog ate by the fire.'],
+  ['The dog sleeps.', 'sleeps', 'run', 'The dog runs.'],
+  ['He has eaten it.', 'eaten', 'break', 'He has broken it.'],
+  ['The kids are playing.', 'playing', 'run', 'The kids are running.'],
+  ['The old dog slept by the fire.', 'slept', 'snores', 'The old dog snores by the fire.'],
+  // Capitals and punctuation stay put.
+  ['Dogs sleep.', 'Dogs', 'cats', 'Cats sleep.'],
+  ['After dinner, Grandad dozed.', 'dinner', 'lunch', 'After lunch, Grandad dozed.'],
+  ['Who slept in my bed?', 'bed', 'chair', 'Who slept in my chair?'],
+  // Taking words out.
+  ['The old dog slept.', 'old', '', 'The dog slept.'],
+  ['The dog slept by the fire.', 'by the fire', '', 'The dog slept.'],
+  ['Dogs sleep soundly.', 'soundly', '', 'Dogs sleep.'],
+  ['I saw an old dog.', 'old', '', 'I saw a dog.'],
+  ['Honestly the dog sleeps.', 'Honestly', '', 'The dog sleeps.'],
+];
+for (const [text, word, to, want] of SWAPS)
+  test(`swap: ${text} [${word} > ${to || 'nothing'}]`, () => assert.equal(swap(text, word, to), want));
+
+const PICKS = [
+  ['The old dog sleeps by the fire.', 'dog', 'many', 'The old dogs sleep by the fire.'],
+  ['The old dog sleeps by the fire.', 'fire', 'many', 'The old dog sleeps by the fires.'],
+  ['A dog sleeps.', 'dog', 'many', 'Some dogs sleep.'],
+  ['Dogs sleep.', 'Dogs', 'one', 'A dog sleeps.'],
+  ['My children are loud.', 'children', 'one', 'My child is loud.'],
+  ['Three cups were on the table.', 'cups', 'one', 'One cup was on the table.'],
+  ['The dog sleeps.', 'sleeps', 'past', 'The dog slept.'],
+  ['The dog slept.', 'slept', 'present', 'The dog sleeps.'],
+  ['The dogs slept.', 'slept', 'present', 'The dogs sleep.'],
+  ['The dog slept.', 'slept', 'future', 'The dog will sleep.'],
+  ['The dog will sleep.', 'sleep', 'past', 'The dog slept.'],
+  ['The dog will sleep.', 'will', 'present', 'The dog sleeps.'],
+  ['The soup is cold.', 'is', 'past', 'The soup was cold.'],
+  ['The soup is cold.', 'is', 'future', 'The soup will be cold.'],
+  ['The soup will be cold.', 'be', 'present', 'The soup is cold.'],
+  ["The soup isn't cold.", "isn't", 'future', "The soup won't be cold."],
+  ["The soup won't be cold.", "won't", 'past', "The soup wasn't cold."],
+  ["The cat didn't drink its milk.", "didn't", 'present', "The cat doesn't drink its milk."],
+  ["The cat didn't drink its milk.", 'drink', 'future', "The cat won't drink its milk."],
+  ["The cat won't drink its milk.", "won't", 'past', "The cat didn't drink its milk."],
+  ['He has never eaten sushi.', 'has', 'past', 'He had never eaten sushi.'],
+  ['He has never eaten sushi.', 'eaten', 'future', 'He will never have eaten sushi.'],
+  ['He will never have eaten sushi.', 'will', 'present', 'He has never eaten sushi.'],
+  ['She never eats sushi.', 'eats', 'future', 'She will never eat sushi.'],
+  ['Did the parcel arrive?', 'Did', 'future', 'Will the parcel arrive?'],
+  ['Will the parcel arrive?', 'Will', 'present', 'Does the parcel arrive?'],
+  ['The kids are playing outside.', 'playing', 'past', 'The kids were playing outside.'],
+  ['The window was broken by the storm.', 'broken', 'future', 'The window will be broken by the storm.'],
+  ['I left the house.', 'left', 'present', 'I leave the house.'],
+  ['The dog bit me.', 'bit', 'present', 'The dog bites me.'],
+];
+for (const [text, word, id, want] of PICKS)
+  test(`pick: ${text} [${word}: ${id}]`, () => assert.equal(pick(text, word, id), want));
+
+// plain, he..., yesterday he..., he has..., he is...
+const VERBS = `purr purrs purred purred purring, sneeze sneezes sneezed sneezed sneezing, tick ticks ticked ticked ticking,
+  scold scolds scolded scolded scolding, own owns owned owned owning, snow snows snowed snowed snowing, hoot hoots hooted hooted hooting,
+  paste pastes pasted pasted pasting, snore snores snored snored snoring, stop stops stopped stopped stopping, hop hops hopped hopped hopping,
+  hope hopes hoped hoped hoping, carry carries carried carried carrying, play plays played played playing, fix fixes fixed fixed fixing,
+  watch watches watched watched watching, miss misses missed missed missing, buzz buzzes buzzed buzzed buzzing, go goes went gone going,
+  die dies died died dying, tie ties tied tied tying, agree agrees agreed agreed agreeing, dye dyes dyed dyed dyeing,
+  open opens opened opened opening, travel travels travelled travelled travelling, prefer prefers preferred preferred preferring,
+  need needs needed needed needing, sing sings sang sung singing, bring brings brought brought bringing, feed feeds fed fed feeding,
+  pass passes passed passed passing, show shows showed shown showing, mix mixes mixed mixed mixing, quit quits quit quit quitting,
+  run runs ran run running, write writes wrote written writing, leave leaves left left leaving, bite bites bit bitten biting,
+  lay lays laid laid laying, have has had had having, do does did done doing, be is was been being, google googles googled googled googling,
+  rain rains rained rained raining, answer answers answered answered answering, undo undoes undid undone undoing`;
+test('verb forms are spelled right, whichever form they start from', () => {
+  for (const row of VERBS.split(',')) {
+    const [base, s, past, part, ing] = row.trim().split(/\s+/);
+    for (const from of new Set([base, s, past, part, ing])) assert.deepEqual(B.verbForms(from), { base, s, past, part, ing }, from);
+  }
+});
+
+test('nothing is offered where it would make no sense', () => {
+  const none = (text, word) => {
+    const doc = B.read(text);
+    assert.deepEqual(B.optionsFor(doc, 0, find(doc, word)).map(o => o.id), [], `${text} [${word}]`);
+  };
+  none('The dog can sleep.', 'sleep');
+  none('Close the door quietly.', 'Close');
+  none('Ben is a nurse.', 'Ben');
+  none('We met on Saturday.', 'Saturday');
+  none('The sheep slept.', 'sheep');
+  none('She folded it carefully.', 'carefully');
+});
+
+test('it says what else it changed, and not what you changed yourself', () => {
+  const doc = B.read('The old dog sleeps by the fire.');
+  assert.deepEqual(B.replace(doc, 0, 2, 3, 'dogs').also, [{ from: 'sleeps', to: 'sleep' }]);
+  assert.deepEqual(B.replace(doc, 0, 2, 3, 'cat').also, []);
+  const option = (word, id) => B.optionsFor(doc, 0, find(doc, word)).find(o => o.id === id);
+  assert.deepEqual(option('dog', 'many').result.also, [{ from: 'sleeps', to: 'sleep' }]);
+  assert.equal(option('sleeps', 'future').text, 'will sleep');
+  assert.deepEqual(option('sleeps', 'future').result.also, []);
+});
+
+test('a change leaves the old document alone', () => {
+  const doc = B.read('The old dog sleeps. It snores.');
+  const before = JSON.stringify(doc);
+  B.replace(doc, 0, 2, 3, 'dogs');
+  B.setBlock(doc, 0, 0, 2, 'how');
+  for (let i = 0; i < 4; i++) B.optionsFor(doc, 0, i);
+  assert.equal(JSON.stringify(doc), before);
+});
+
+// ---------------------------------------------------------------------------------------------------- fixing blocks
+
+test('a block fixed by hand stays fixed while other sentences change', () => {
+  const text = 'Time flies like an arrow.';
+  let doc = B.read(text);
+  doc = B.setBlock(doc, 0, 0, 1, 'who').doc;
+  doc = B.setBlock(doc, 0, 1, 2, 'action').doc;
+  doc = B.setBlock(doc, 0, 2, 5, 'how').doc;
+  const want = { who: 'Time', action: 'flies', how: 'like an arrow' };
+  assert.deepEqual(B.blocksOf(doc.sentences[0]), want);
+  const more = B.read(text + ' Dogs sleep.', doc);
+  assert.equal(B.write(more), text + ' Dogs sleep.');
+  assert.deepEqual(B.blocksOf(more.sentences[0]), want);
+  assert.deepEqual(B.blocksOf(more.sentences[1]), { who: 'Dogs', action: 'sleep' });
+});
+
+test('after fixing a block, the verb knows who it belongs to', () => {
+  let doc = B.read('Time flies like an arrow.');
+  doc = B.setBlock(doc, 0, 0, 1, 'who').doc;
+  doc = B.setBlock(doc, 0, 1, 2, 'action').doc;
+  doc = B.setBlock(doc, 0, 2, 5, 'how').doc;
+  assert.equal(B.write(B.replace(doc, 0, 0, 1, 'Birds').doc), 'Birds fly like an arrow.');
+});
+
+test('no change anyone can make throws, or leaves odd spaces', () => {
+  const texts = ['sentences.json', 'sentences-fresh.json', 'sentences-alice.json'].flatMap(load).map(s => s.text);
+  for (const text of texts) {
+    const doc = B.read(text);
+    doc.sentences.forEach((s, at) => s.words.forEach((w, i) => {
+      const results = [
+        ...['', 'owl', 'dogs', 'they', 'very old', 'run', "isn't", '😀', 'I'].map(t => B.replace(doc, at, i, i + 1, t)),
+        ...B.optionsFor(doc, at, i).map(o => o.result).filter(Boolean),
+        ...[...B.BLOCKS.map(b => b.id), null].map(b => B.setBlock(doc, at, i, i + 1, b)),
+      ];
+      for (const r of results) {
+        const out = B.write(r.doc);
+        assert.ok(!/ {2}|^ | $|undefined|null|NaN/.test(out), `${text} [${w.text}] gave "${out}"`);
+        assert.equal(B.write(B.read(out)), out);
+      }
+    }));
+  }
+});

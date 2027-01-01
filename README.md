@@ -1,23 +1,54 @@
 # Language Blueprinter
 
-Build sentences, and later paragraphs, out of visible blocks.
+Build sentences out of visible blocks.
 
-| Who | Did what | Where |
+| Who | Action | Where |
 |---|---|---|
-| The old dog | slept | by the fire |
+| The old dog | sleeps | by the fire |
 
-**Status: planning.** There is no program yet, only notes, test sentences and an experiment.
+Type a sentence and see what each part is doing. Click a word to swap it, and the rest of the sentence keeps up: change
+"dog" to "dogs" and "sleeps" becomes "sleep". If a block is wrong, click it and choose the right one.
 
-The plan is four jobs, plus a visual builder any web page can include:
+**Status: first version.** It works best on short sentences with one action. Longer ones, such as "While she was looking
+at it, it vanished", often come out wrong.
 
-- **Read:** turn a typed sentence into blocks.
-- **Write:** turn blocks back into a proper sentence.
-- **Suggest:** offer words that fit a gap.
-- **Find:** search for sentences that fit, and say why they matched.
+## Using it
 
-It will be written in JavaScript and run in the browser, without a server.
+Download the folder and open `index.html`. There's nothing to install, and nothing you type leaves your computer.
+
+## Putting it in your own page
+
+```html
+<link rel="stylesheet" href="src/builder.css">
+<div id="builder"></div>
+<script src="vendor/compromise/compromise.js"></script>
+<script src="src/blueprinter.js"></script>
+<script src="src/builder.js"></script>
+<script>
+  Blueprinter.mount(document.getElementById('builder'), {
+    text: 'The old dog sleeps by the fire.',
+    onChange: (text, doc) => console.log(text, doc.sentences.map(Blueprinter.blocksOf)),
+  });
+</script>
+```
+
+`src/blueprinter.js` also works without the page, in a browser or in Node:
+
+```js
+const Blueprinter = require('./src/blueprinter.js');
+const doc = Blueprinter.read('The old dog sleeps by the fire.');
+Blueprinter.blocksOf(doc.sentences[0]); // { who: 'The old dog', action: 'sleeps', where: 'by the fire' }
+Blueprinter.write(Blueprinter.replace(doc, 0, 2, 3, 'dogs').doc); // 'The old dogs sleep by the fire.'
+```
+
+## Working on it
+
+`npm test` runs the tests. It needs Node and nothing else.
 
 - [TODO.md](TODO.md): what's next
 - [WORKLOG.md](WORKLOG.md): decisions, and the reasons for them
-- [tests/](tests): sentences with the blocks we want back
+- [tests/](tests): the tests, and sentences with the blocks we want back
 - [spikes/compare-libraries/](spikes/compare-libraries): the experiment that compared two JavaScript language libraries
+
+Word labelling and plurals come from [compromise](https://github.com/spencermountain/compromise) by Spencer Kelly, included
+in `vendor/` under its MIT licence.

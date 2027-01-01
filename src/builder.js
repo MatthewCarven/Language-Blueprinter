@@ -1,0 +1,209 @@
+// Language Blueprinter: the visual builder. Draws sentences as blocks in any element of any page.
+//
+//   const builder = Blueprinter.mount(element, { text: 'The old dog slept.', onChange: (text, doc) => {} });
+//   builder.text(); builder.setText('...');
+//
+// Needs blueprinter.js first, and builder.css for its looks.
+
+(function (B) {
+  'use strict';
+
+  const el = (tag, props, ...children) => {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children.filter(c => c !== null && c !== undefined));
+    return node;
+  };
+  const button = (text, className, onclick, pressed) => {
+    const b = el('button', { type: 'button', className, onclick }, text);
+    if (pressed !== undefined) b.setAttribute('aria-pressed', String(pressed));
+    return b;
+  };
+  const nameOf = id => (B.BLOCKS.find(b => b.id === id) || { name: 'No block' }).name;
+
+  let count = 0;
+
+  B.mount = function (root, { text = '', onChange = () => {} } = {}) {
+    const id = 'lb' + ++count;
+    let doc = B.read(text);
+    let open = null; // the words being changed: { at, from, to }
+    let typing = 0; // when the last key went into the text box
+    const undo = [];
+
+    const input = el('textarea', { id: id + '-text', className: 'lb-text', rows: 2, value: text, spellcheck: true });
+    const sentences = el('div', { className: 'lb-sentences' });
+    const status = el('p', { className: 'lb-status' });
+    status.setAttribute('role', 'status');
+    const undoButton = button('Undo', 'lb-tool', goBack);
+    const copyButton = button('Copy text', 'lb-tool', copyText);
+    const box = el('div', { className: 'lb' },
+      el('label', { className: 'lb-label', htmlFor: input.id }, 'Your sentence'), input,
+      el('div', { className: 'lb-tools' }, undoButton, copyButton, status), sentences);
+    root.append(box);
+
+    const say = message => { status.textContent = message; };
+
+    function change(next, message) {
+      undo.push(doc);
+      doc = next;
+      typing = 0;
+      input.value = B.write(doc);
+      say(message || '');
+      onChange(input.value, doc);
+    }
+
+    function goBack() {
+      if (!undo.length) return;
+      doc = undo.pop();
+      open = null;
+      typing = 0;
+      input.value = B.write(doc);
+      say('Undone.');
+      onChange(input.value, doc);
+      draw();
+    }
+
+    async function copyText() {
+      try {
+        await navigator.clipboard.writeText(input.value);
+        say('Copied.');
+      } catch {
+        input.select();
+        say('Your browser blocked copying. The text is selected, so press Ctrl+C.');
+      }
+    }
+
+    // One undo step for a burst of typing, not one per key.
+    input.addEventListener('input', () => {
+      if (Date.now() - typing > 1000) undo.push(doc);
+      typing = Date.now();
+      doc = B.read(input.value, doc);
+      open = null;
+      say('');
+      onChange(input.value, doc);
+      draw();
+    });
+
+    const quote = s => `“${s}”`;
+    function explain(did, also) {
+      if (!also.length) return did;
+      const list = also.map(a => (!a.from ? `added ${quote(a.to)}` : !a.to ? `took out ${quote(a.from)}`
+        : `${quote(a.from)} became ${quote(a.to)}`));
+      return `${did} To match, ${list.join(' and ')}.`;
+    }
+
+    const wordsIn = (at, from, to) => doc.sentences[at].words.slice(from, to);
+    const textOf = (at, from, to) =>
+      wordsIn(at, from, to).map((w, i, all) => (i ? w.pre : '') + w.text + (i < all.length - 1 ? w.post : '')).join(' ');
+
+    function close(focus) {
+      const was = open;
+      open = null;
+      draw();
+      if (!focus || !was) return;
+      const row = sentences.children[was.at];
+      const words = row ? row.querySelectorAll('.lb-word') : [];
+      (words[Math.min(was.from, words.length - 1)] || input).focus();
+    }
+
+    function apply(result, did) {
+      change(result.doc, explain(did, result.also));
+      close(true);
+    }
+
+    function toggle(at, from, to) {
+      const same = open && open.at === at && open.from === from && open.to === to;
+      open = same ? null : { at, from, to };
+      say('');
+      draw();
+      const field = sentences.querySelector('.lb-swap');
+      if (field) { field.focus(); field.select(); }
+    }
+
+    function panel() {
+      const { at, from, to } = open;
+      const old = textOf(at, from, to);
+      const all = wordsIn(at, from, to);
+      const field = el('input', { id: id + '-swap', className: 'lb-swap', type: 'text', value: old, autocomplete: 'off' });
+      const swap = () => {
+        const typed = field.value.trim();
+        if (typed === old) return close(true);
+        if (typed === '') return remove();
+        apply(B.replace(doc, at, from, to, typed), `Swapped ${quote(old)} for ${quote(typed)}.`);
+      };
+      const remove = () => apply(B.replace(doc, at, from, to, ''), `Took out ${quote(old)}.`);
+      const form = el('form', { className: 'lb-row', onsubmit: e => { e.preventDefault(); swap(); } },
+        el('label', { htmlFor: field.id }, 'Change to'), field, el('button', { type: 'submit', className: 'lb-main' }, 'Swap'),
+        doc.sentences[at].words.length > all.length ? button('Take out', 'lb-chip', remove) : null);
+
+      const options = all.length === 1 ? B.optionsFor(doc, at, from) : [];
+      const ready = options.length === 0 ? null : el('div', { className: 'lb-row' },
+        el('span', { className: 'lb-row-name' }, options[0].id === 'past' ? 'When' : 'How many'),
+        el('div', { className: 'lb-chips' }, ...options.map(o => {
+          const b = button(o.text, 'lb-chip', () => (o.current ? close(true)
+            : apply(o.result, `Now it says ${quote(o.text)}.`)), o.current);
+          b.append(el('small', {}, o.name));
+          return b;
+        })));
+
+      const current = all.every(w => w.block === all[0].block) ? all[0].block : undefined;
+      const blocks = el('div', { className: 'lb-row' },
+        el('span', { className: 'lb-row-name' }, 'Block'),
+        el('div', { className: 'lb-chips' }, ...[...B.BLOCKS, { id: null, name: 'No block', about: 'doesn’t belong in any of them' }].map(b => {
+          const chip = button(b.name, 'lb-chip lb-tint', () => (b.id === current ? close(true)
+            : apply(B.setBlock(doc, at, from, to, b.id), `Put ${quote(old)} in ${quote(b.name)}.`)), b.id === current);
+          chip.dataset.block = b.id || 'none';
+          chip.title = b.about;
+          return chip;
+        })));
+
+      const node = el('div', { className: 'lb-panel' }, form, ready, blocks);
+      node.setAttribute('role', 'group');
+      node.setAttribute('aria-label', `Change ${old}`);
+      node.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close(true); } });
+      return node;
+    }
+
+    function drawSentence(sentence, at) {
+      const row = el('div', { className: 'lb-blocks' });
+      for (const run of B.runsOf(sentence)) {
+        const whole = open && open.at === at && open.from === run.from && open.to === run.to && run.to - run.from > 1;
+        const name = button(nameOf(run.block), 'lb-name', () => toggle(at, run.from, run.to));
+        name.title = 'Change this whole block';
+        name.setAttribute('aria-label', `${nameOf(run.block)} block: ${textOf(at, run.from, run.to)}`);
+        name.setAttribute('aria-expanded', String(Boolean(whole)));
+        const words = el('div', { className: 'lb-words' });
+        for (let i = run.from; i < run.to; i++) {
+          const w = sentence.words[i];
+          const on = Boolean(open && open.at === at && open.from === i && open.to === i + 1);
+          const b = button(w.text, 'lb-word' + (w.post ? ' lb-tight' : ''), () => toggle(at, i, i + 1));
+          b.title = B.LABELS[w.label] || '';
+          b.setAttribute('aria-label', w.text);
+          b.setAttribute('aria-expanded', String(on));
+          words.append(el('span', {}, w.pre, b, w.post));
+        }
+        const block = el('div', { className: 'lb-block lb-tint' + (whole ? ' lb-open' : '') }, name, words);
+        block.dataset.block = run.block || 'none';
+        row.append(block);
+      }
+      const unsure = sentence.words.length > 1 && !sentence.words.some(w => w.block === 'action');
+      return el('section', { className: 'lb-sentence' }, row,
+        unsure ? el('p', { className: 'lb-hint' },
+          'I can’t find the action in this one. If there is one, click the word and choose Action.') : null,
+        open && open.at === at ? panel() : null);
+    }
+
+    function draw() {
+      sentences.replaceChildren(...doc.sentences.map(drawSentence));
+      if (!doc.sentences.length) sentences.append(el('p', { className: 'lb-hint' }, 'Type something above and its blocks appear here.'));
+      undoButton.disabled = !undo.length;
+      copyButton.disabled = input.value.trim() === '';
+    }
+    draw();
+
+    return {
+      text: () => input.value,
+      doc: () => doc,
+      setText(next) { open = null; change(B.read(next), ''); draw(); },
+    };
+  };
+})(globalThis.Blueprinter);

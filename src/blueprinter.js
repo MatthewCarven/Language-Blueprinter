@@ -1,0 +1,855 @@
+// Language Blueprinter: the engine. Turns sentences into blocks and back, and changes words while keeping the sentence
+// right. It knows nothing about the page: builder.js does the drawing.
+//
+// In a page:  <script src="vendor/compromise/compromise.js"></script> <script src="src/blueprinter.js"></script>
+//             then use window.Blueprinter.
+// In Node:    const Blueprinter = require('./src/blueprinter.js');
+//
+// A document is { sentences, tail }. A sentence is { words, passive, inverted, existential }. A word is
+//   { before, pre, text, post, label, block, role }
+//   before  the space in front of it            label  what kind of word it is (see LABELS)
+//   pre     punctuation stuck to its front      block  which block it's in, or null
+//   post    punctuation stuck to its end        role   'subject', 'verb', 'relative verb' or null, for agreement
+// Joining before + pre + text + post for every word gives back exactly the text that was typed.
+
+(function (root, make) {
+  if (typeof module === 'object' && module.exports) module.exports = make(require('../vendor/compromise/compromise.js'));
+  else root.Blueprinter = make(root.nlp);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (nlp) {
+  'use strict';
+
+  const BLOCKS = [
+    { id: 'who', name: 'Who', about: 'the one doing it, or being described' },
+    { id: 'action', name: 'Action', about: 'what happens' },
+    { id: 'what', name: 'What', about: 'the thing it happens to, or what something is' },
+    { id: 'toWhom', name: 'To whom', about: 'who receives it' },
+    { id: 'where', name: 'Where', about: 'a place' },
+    { id: 'when', name: 'When', about: 'a time' },
+    { id: 'how', name: 'How', about: 'the way it happens' },
+    { id: 'why', name: 'Why', about: 'the reason' },
+    { id: 'aside', name: 'Extra', about: 'words that could be dropped' },
+  ];
+  const LABELS = {
+    N: 'noun or name', V: 'verb or helper', J: 'describing word', R: 'adverb', D: 'a, the, my, this, three',
+    P: 'preposition or joining word', O: 'pronoun', C: 'and, or, but', I: 'filler',
+  };
+
+  const set = s => new Set(s.trim().split(/\s+/));
+  const lower = s => s.toLowerCase().replace(/[‘’]/g, "'");
+  const capital = s => s.charAt(0).toUpperCase() + s.slice(1);
+  const startsCapital = s => s !== '' && s.charAt(0) !== s.charAt(0).toLowerCase();
+
+  // ---------------------------------------------------------------------------------------------------- word lists
+
+  const FILLER_START = set('um uh er like so ok okay well honestly basically anyway yeah hey oh');
+  const FILLER_END = ['and stuff', 'or something', 'and things', 'or whatever', 'lol', 'haha'];
+  const AUX = set(`can could will would shall should may might must do does did is are was were am have has had cant can't
+    wont won't dont don't doesnt doesn't didnt didn't isnt isn't arent aren't wasnt wasn't werent weren't couldnt couldn't
+    wouldnt wouldn't shouldnt shouldn't havent haven't hasnt hasn't hadnt hadn't`);
+  const MODAL = set(`can could would shall should may might must cant can't couldnt couldn't wouldnt wouldn't shouldnt
+    shouldn't mustn't mightn't`);
+  const BE = set("is are was were am be been being isnt isn't arent aren't wasnt wasn't werent weren't");
+  const NEGATIVE = set('not never');
+  const RELATIVE = set('who that which');
+  const PARTICLE_ALWAYS = set('up out away back');
+  const PARTICLE = set('up out away back off down on over in');
+  const TIME_ALONE = set('yesterday today tomorrow tonight');
+  const TIME_HEAD = set(`yesterday today tomorrow tonight morning afternoon evening night day week month year hour minute
+    weekend summer winter spring autumn noon midnight monday tuesday wednesday thursday friday saturday sunday january
+    february march april may june july august september october november december`);
+  const TIME_ADVERB = set('early late later soon now then yet already again always often sometimes recently');
+  const PLACE_ADVERB = set(`home here there anywhere everywhere somewhere nowhere outside inside upstairs downstairs
+    away`);
+  const TIME_PREP = set('before after during until till since');
+  const CLAUSE_TIME = set('before after until till while when once');
+  const HELP_LIKE = set('help helps helped ask asks asked tell tells told let lets');
+  const WH = { where: 'where', when: 'when', why: 'why', how: 'how', what: 'what' };
+
+  const POSSESSIVE = set('my your his her its our their');
+  const PLURAL_PRONOUN = set('we they these those many both few several you');
+  const PRONOUN = set(`i you he she it we they me him us them this that these those who someone somebody anyone anybody
+    everyone everybody nobody something anything everything nothing`);
+  const ONE_WORD = set('a an this that one each every another');
+  const MANY_WORD = set('these those two three four five six seven eight nine ten many several few both');
+  const ALWAYS_PLURAL = set('clothes scissors trousers pants jeans shorts people police cattle');
+
+  // base, past, past participle. compromise guesses wrongly when handed some of these ("left" gives "lefted"). Purr and
+  // paste are regular, but are here because "purred" and "pasted" look like forms of "pur" and "past".
+  const IRREGULAR = new Map();   // base -> { past, part }
+  const IRREGULAR_BASE = new Map(); // any form -> base
+  for (const line of `be was been, bear bore borne, beat beat beaten, become became become, begin began begun, bend bent bent,
+    bet bet bet, bind bound bound, bite bit bitten, bleed bled bled, blow blew blown, break broke broken, breed bred bred,
+    bring brought brought, build built built, burst burst burst, buy bought bought, catch caught caught, choose chose chosen,
+    come came come, cost cost cost, creep crept crept, cut cut cut, deal dealt dealt, dig dug dug, do did done, draw drew drawn,
+    drink drank drunk, drive drove driven, eat ate eaten, fall fell fallen, feed fed fed, feel felt felt, fight fought fought,
+    find found found, flee fled fled, fly flew flown, forbid forbade forbidden, forget forgot forgotten, forgive forgave forgiven,
+    freeze froze frozen, get got got, give gave given, go went gone, grow grew grown, hang hung hung, have had had,
+    hear heard heard, hide hid hidden, hit hit hit, hold held held, hurt hurt hurt, keep kept kept, kneel knelt knelt,
+    know knew known, lay laid laid, lead led led, leave left left, lend lent lent, let let let, light lit lit, lose lost lost,
+    make made made, mean meant meant, meet met met, pay paid paid, put put put, quit quit quit, read read read, ride rode ridden,
+    ring rang rung, rise rose risen, run ran run, say said said, see saw seen, seek sought sought, sell sold sold, send sent sent,
+    set set set, shake shook shaken, shine shone shone, shoot shot shot, show showed shown, shrink shrank shrunk, shut shut shut,
+    sing sang sung, sink sank sunk, sit sat sat, sleep slept slept, slide slid slid, speak spoke spoken, spend spent spent,
+    spin spun spun, split split split, spread spread spread, stand stood stood, steal stole stolen, stick stuck stuck,
+    sting stung stung, strike struck struck, swear swore sworn, sweep swept swept, swim swam swum, swing swung swung,
+    take took taken, teach taught taught, tear tore torn, tell told told, think thought thought, throw threw thrown,
+    understand understood understood, wake woke woken, wear wore worn, weep wept wept, win won won, wind wound wound,
+    write wrote written, arise arose arisen, awake awoke awoken, cast cast cast, cling clung clung, grind ground ground,
+    overcome overcame overcome, overtake overtook overtaken, rid rid rid, shed shed shed, sling slung slung, slit slit slit,
+    spit spat spat, spring sprang sprung, stink stank stunk, stride strode stridden, string strung strung,
+    thrust thrust thrust, tread trod trodden, undo undid undone, undergo underwent undergone, upset upset upset,
+    weave wove woven, withdraw withdrew withdrawn, wring wrung wrung, misunderstand misunderstood misunderstood,
+    mistake mistook mistaken, rebuild rebuilt rebuilt, rewrite rewrote rewritten, redo redid redone, foresee foresaw foreseen,
+    purr purred purred, paste pasted pasted`.split(',')) {
+    const [base, past, part] = line.trim().split(/\s+/);
+    IRREGULAR.set(base, { past, part });
+    for (const form of [past, part]) if (form !== base) IRREGULAR_BASE.set(form, base);
+  }
+  for (const form of ['am', 'is', 'are', 'was', 'were', 'being']) IRREGULAR_BASE.set(form, 'be');
+
+  // Two-part verbs that double their last letter: "travelled", "preferred". Most don't: "opened".
+  const DOUBLES = set(`admit begin cancel commit compel control equip expel forbid forget label level model occur omit patrol
+    permit prefer propel quarrel rebel refer regret repel signal submit transfer travel tunnel`);
+
+  // ------------------------------------------------------------------------------------------- verb and noun forms
+
+  const cache = new Map();
+  const remember = (kind, word, work) => {
+    const key = kind + ' ' + word;
+    if (!cache.has(key)) cache.set(key, work());
+    return cache.get(key);
+  };
+  const conjugate = word => nlp(word).tag('Verb').verbs().conjugate()[0] || {};
+
+  // "sleeps", "slept" and "sleeping" to "sleep".
+  const baseOf = word => remember('base', word, () => {
+    if (IRREGULAR_BASE.has(word)) return IRREGULAR_BASE.get(word);
+    if (IRREGULAR.has(word) || !/(s|ed|ing)$/.test(word)) return word;
+    // compromise makes the first guess. It only counts if the guess really has this form.
+    const stem = word.replace(/(ied|ies)$/, 'y').replace(/(s|ed|ing)$/, '');
+    const guesses = [lower(conjugate(word).Infinitive || word), stem + 'e', stem, stem.slice(0, -1), word];
+    return guesses.find(b => b === word || (b.length > 1 && Object.values(formsOf(b)).includes(word)));
+  });
+
+  const formsOf = base => remember('forms', base, () => {
+    if (base === 'be') return { base, s: 'is', past: 'was', part: 'been', ing: 'being' };
+    // Spelling rules, because compromise invents some forms: "purrred", "snoze" for sneezed.
+    const y = /[^aeiou]y$/.test(base);
+    const e = /e$/.test(base);
+    const twice = DOUBLES.has(base) || /^[^aeiou]*(qu)?[aeiou][^aeiouwxy]$/.test(base) ? base.slice(-1) : '';
+    const past = y ? base.slice(0, -1) + 'ied' : e ? base + 'd' : base + twice + 'ed';
+    return {
+      base,
+      s: base === 'have' ? 'has' : y ? base.slice(0, -1) + 'ies' : /(s|x|z|ch|sh|[^aeiou]o)$/.test(base) ? base + 'es' : base + 's',
+      ing: /ie$/.test(base) ? base.slice(0, -2) + 'ying'
+        : e && !/(ee|oe|ye)$/.test(base) ? base.slice(0, -1) + 'ing' : base + twice + 'ing',
+      past: (IRREGULAR.get(base) || { past }).past,
+      part: (IRREGULAR.get(base) || { part: past }).part,
+    };
+  });
+
+  for (const base of IRREGULAR.keys())
+    for (const form of [formsOf(base).s, formsOf(base).ing]) if (!IRREGULAR_BASE.has(form)) IRREGULAR_BASE.set(form, base);
+
+  function formOf(word) {
+    const f = formsOf(baseOf(word));
+    return ['s', 'ing', 'past', 'part'].find(name => f[name] === word && word !== f.base) || 'base';
+  }
+
+  const nouns = word => nlp(word).tag('Noun').nouns();
+  const pluralOf = word => remember('plural', word, () =>
+    ALWAYS_PLURAL.has(word) ? word
+      : word.endsWith('-in-law') ? pluralOf(word.slice(0, -7)) + '-in-law' : nouns(word).toPlural().text() || word);
+  const singularOf = word => remember('singular', word, () =>
+    (word.endsWith('-in-law') ? singularOf(word.slice(0, -7)) + '-in-law' : nouns(word).toSingular().text() || word));
+  const isPlural = word => remember('isPlural', word, () =>
+    ALWAYS_PLURAL.has(word) || (nouns(word).isPlural().found && singularOf(word) !== word));
+  const isName = word => remember('isName', word, () => nlp(word).has('#ProperNoun'));
+
+  const wantsAn = word => {
+    const k = lower(word);
+    if (/^(hour|honest|honou?r|heir)/.test(k)) return true;
+    if (/^(uni([^mn]|$)|use|usu|eu|one|once|ut[ie])/.test(k)) return false;
+    return /^[aeiou]/.test(k);
+  };
+
+  // ------------------------------------------------------------------------------------------------------- reading
+
+  const bare = s => lower(s).replace(/[^\p{L}\p{N}']/gu, '');
+
+  function makeWord(token) {
+    const before = token.match(/^\s*/)[0];
+    const rest = token.slice(before.length);
+    const [, pre, text, post] = rest.match(/^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}]*)$/su);
+    return text === '' ? { before, pre: '', text: rest, post: '' } : { before, pre, text, post };
+  }
+
+  function labelOf(tags) {
+    const has = t => tags.includes(t);
+    if (has('Expression')) return 'I';
+    if (has('Possessive') || has('Determiner') || has('Value')) return 'D';
+    if (has('Pronoun') || has('There') || has('QuestionWord')) return 'O';
+    if (has('Adverb') || has('Negative')) return 'R';
+    if (has('Particle') || has('Preposition') || has('Conjunction')) return 'P';
+    if (has('Verb')) return 'V';
+    if (has('Adjective')) return 'J';
+    return 'N';
+  }
+
+  // Gives every word its label. compromise may cut words differently ("guinea-pig" is two to it), so its terms are
+  // matched up by their letters. If that ever fails, each word is labelled by itself.
+  function label(words) {
+    const termsOf = text => nlp(text).json({ terms: true }).flatMap(s => s.terms).filter(t => bare(t.text) !== '');
+    // It doesn't know "doesnt" or "havent", so it's shown the apostrophe. The typed spelling is kept.
+    const shown = w => (AUX.has(lower(w.text)) ? w.text.replace(/nt$/i, "n't") : w.text).replace(/[‘’]/g, "'");
+    const parts = termsOf(words.map(w => w.pre + shown(w) + w.post).join(' ').replace(/[‘’]/g, "'"));
+    let at = 0;
+    let lost = false;
+    for (const w of words) {
+      const wanted = bare(shown(w)).length;
+      let got = 0;
+      let tags = null;
+      while (got < wanted && at < parts.length) {
+        tags = parts[at].tags || [];
+        got += bare(parts[at++].text).length;
+      }
+      if (got !== wanted) { lost = true; break; }
+      w.label = tags ? labelOf(tags) : 'I';
+    }
+    if (lost || at !== parts.length)
+      for (const w of words) w.label = bare(w.text) === '' ? 'I' : labelOf((termsOf(w.text)[0] || {}).tags || []);
+
+    words.forEach((w, i) => {
+      const k = lower(w.text);
+      if (k === 'and' || k === 'or' || k === 'but') w.label = 'C';
+      if (k === 'where' || k === 'when' || k === 'why' || k === 'how') w.label = 'R';
+      if (k === 'her' && w.label === 'D' && !(words[i + 1] && 'NJ'.includes(words[i + 1].label))) w.label = 'O';
+    });
+  }
+
+  // Decides which block each labelled word belongs to. Simple rules for sentences with one main verb: see WORKLOG.md
+  // for how well they do. Returns what the rest of the engine needs to know about the sentence's shape.
+  function group(words) {
+    for (const w of words) { w.block = null; w.role = null; }
+    let ws = words.map(w => ({ w, k: lower(w.text), l: w.label, comma: /[,;:]/.test(w.post) }));
+    const add = (block, list) => { for (const x of list) x.w.block = block; };
+
+    // Filler at either end.
+    while (ws.length > 2 && FILLER_START.has(ws[0].k)) add('aside', [ws.shift()]);
+    for (let again = true; again;) {
+      again = false;
+      for (const f of FILLER_END) {
+        const parts = f.split(' ');
+        if (ws.length > parts.length + 1 && parts.every((p, i) => ws[ws.length - parts.length + i].k === p)) {
+          add('aside', ws.splice(-parts.length));
+          again = true;
+        }
+      }
+    }
+
+    const is = (i, labels) => i < ws.length && labels.includes(ws[i].l);
+
+    // Reads one noun phrase (or a lone describing word) from i, and returns where it ends.
+    const phraseEnd = i => {
+      let j = i;
+      if (is(j, 'O') || (j < ws.length && TIME_ALONE.has(ws[j].k))) return j + 1;
+      let noun = false;
+      while (j < ws.length) {
+        const x = ws[j];
+        if (j > i && (ws[j - 1].comma || TIME_ALONE.has(x.k))) break;
+        if (x.l === 'N') noun = true;
+        else if (x.l === 'D' || x.l === 'J') { if (noun) break; }
+        else if (!(x.l === 'R' && is(j + 1, 'J') && !noun)) break;
+        j++;
+      }
+      return j;
+    };
+    const isTime = list => list.length > 0 && TIME_HEAD.has(list[list.length - 1].k);
+    const adverb = x =>
+      add(TIME_ADVERB.has(x.k) || TIME_ALONE.has(x.k) ? 'when' : PLACE_ADVERB.has(x.k) ? 'where' : 'how', [x]);
+
+    let i = 0;
+    let subject = [];
+    let inverted = false;
+    const action = [];
+
+    // "Where did you..."
+    if (ws.length > 1 && WH[ws[0].k] && AUX.has(ws[1].k)) { add(WH[ws[0].k], [ws[0]]); i = 1; }
+
+    if (i < ws.length && AUX.has(ws[i].k) && is(i + 1, 'DNOJ')) {
+      // A question with the helper first: "Can you move..."
+      inverted = true;
+      action.push(ws[i]);
+      const end = phraseEnd(i + 1);
+      subject = ws.slice(i + 1, end);
+      i = end;
+    } else {
+      // "After dinner, ..." and "Yesterday ..."
+      if (is(i, 'P')) {
+        const end = phraseEnd(i + 1);
+        const list = ws.slice(i, end);
+        add(isTime(list) || TIME_PREP.has(ws[i].k) ? 'when' : 'where', list);
+        i = end;
+      } else if (i < ws.length && TIME_ALONE.has(ws[i].k) && !is(i + 1, 'V')) add('when', [ws[i++]]);
+
+      // Everything up to the main verb, stepping over "that bit me" and "who lives next door".
+      const from = i;
+      while (i < ws.length && ws[i].l !== 'V') {
+        if (RELATIVE.has(ws[i].k) && i > from && ws[i - 1].l === 'N') {
+          const pronoun = i;
+          while (i < ws.length && ws[i].l !== 'V') i++;
+          // In "the dog that bites me", bites goes with dog. In "the dog that I like", like doesn't.
+          if (is(i, 'V') && ws.slice(pronoun + 1, i).every(x => x.l === 'R')) ws[i].w.role = 'relative verb';
+          while (is(i, 'V')) i++;
+        } else i++;
+      }
+      subject = ws.slice(from, i);
+      while (subject.length > 1 && subject[subject.length - 1].l === 'R') {
+        const x = subject.pop();
+        if (NEGATIVE.has(x.k)) action.push(x); else adverb(x);
+      }
+    }
+
+    // The verb group.
+    while (i < ws.length) {
+      if (is(i, 'V') || NEGATIVE.has(ws[i].k)) action.push(ws[i++]);
+      else if (is(i, 'R') && is(i + 1, 'V')) adverb(ws[i++]);
+      else break;
+    }
+    const startsPhrase = j => is(j, 'DNOJ');
+    if (i < ws.length && action.length && PARTICLE.has(ws[i].k)
+      && (PARTICLE_ALWAYS.has(ws[i].k) || !startsPhrase(i + 1))) action.push(ws[i++]);
+
+    const verbs = action.filter(x => x.l === 'V' || AUX.has(x.k));
+    const main = verbs[verbs.length - 1];
+    const passive = verbs.length > 1 && BE.has(verbs[verbs.length - 2].k) && !main.k.endsWith('ing');
+    const existential = subject.length === 1 && subject[0].k === 'there';
+
+    // Whatever follows the verb.
+    const phrases = [];
+    const objects = () => phrases.filter(p => p.type === 'object');
+    while (i < ws.length) {
+      const x = ws[i];
+      if (x.k === 'because') { add('why', ws.slice(i)); break; }
+      if (CLAUSE_TIME.has(x.k) && ws.slice(i + 1).some(y => y.l === 'V')) { add('when', ws.slice(i)); break; }
+      if (x.k === 'at' && i + 1 < ws.length && ws[i + 1].k === 'all') { add('how', ws.slice(i, i + 2)); i += 2; continue; }
+
+      // "need my resume fixed", "need someone to take...", "want to eat..."
+      if (x.l === 'V' || (x.k === 'to' && is(i + 1, 'V'))) {
+        const last = phrases[phrases.length - 1];
+        if (last && last.type === 'object' && !(main && HELP_LIKE.has(main.k))) last.words.push(...ws.slice(i));
+        else {
+          if (last && last.type === 'object') last.type = 'helped';
+          phrases.push({ type: 'object', words: ws.slice(i) });
+        }
+        break;
+      }
+      if (PARTICLE.has(x.k) && objects().length && !startsPhrase(i + 1)) { action.push(x); i++; continue; }
+      if (x.l === 'P') {
+        const end = Math.max(phraseEnd(i + 1), i + 1);
+        const list = ws.slice(i, end);
+        if (x.k === 'of' && phrases.length) phrases[phrases.length - 1].words.push(...list);
+        else phrases.push({ type: 'prep', words: list });
+        i = end;
+        continue;
+      }
+      if (x.l === 'C' && objects().length && startsPhrase(i + 1)) {
+        const end = phraseEnd(i + 1);
+        objects().pop().words.push(...ws.slice(i, end));
+        i = end;
+        continue;
+      }
+      if (x.l === 'R' && !is(i + 1, 'J')) { adverb(x); i++; continue; }
+      const end = Math.max(phraseEnd(i), i + 1);
+      const list = ws.slice(i, end);
+      if (isTime(list)) phrases.push({ type: 'time', words: list });
+      else if (list.length === 1 && PLACE_ADVERB.has(list[0].k)) phrases.push({ type: 'place', words: list });
+      else phrases.push({ type: 'object', words: list });
+      i = end;
+    }
+
+    const things = objects();
+    let agreesWith = subject;
+    for (const p of phrases) {
+      const k = p.words[0].k;
+      if (p.type === 'time') add('when', p.words);
+      else if (p.type === 'place') add('where', p.words);
+      else if (p.type === 'helped') add('toWhom', p.words);
+      else if (p.type === 'prep') {
+        if (isTime(p.words) || TIME_PREP.has(k)) add('when', p.words);
+        else if (k === 'by' && passive) add('who', p.words);
+        else if (k === 'with' || k === 'like' || k === 'without') add('how', p.words);
+        else if ((k === 'to' && things.length) || k === 'for') add('toWhom', p.words);
+        else add('where', p.words);
+      } else if (existential && p === things[0]) { add('who', p.words); agreesWith = p.words; }
+      else if (things.length === 2 && p === things[0]) add('toWhom', p.words);
+      else add('what', p.words);
+    }
+    if (!existential) add(passive ? 'what' : 'who', subject);
+    add('action', action);
+    for (const x of agreesWith) if (!x.w.role) x.w.role = 'subject';
+    for (const x of verbs) x.w.role = 'verb';
+    return { passive, inverted, existential };
+  }
+
+  function readSentence(text) {
+    const words = (text.match(/\s*\S+/g) || []).map(makeWord);
+    label(words);
+    let shape = group(words);
+    if (!words.some(w => w.role === 'verb')) {
+      const verb = hiddenVerb(words);
+      if (verb) { verb.label = 'V'; shape = group(words); }
+    }
+    return Object.assign({ words }, shape);
+  }
+
+  // compromise often takes a present-tense verb for a noun: "The cat purrs", "The floors creak". With no verb in sight,
+  // the likeliest one is a noun straight after another that it would agree with. "The kitchen table" has none.
+  function hiddenVerb(words) {
+    return words.find((w, i) => {
+      const previous = words[i - 1];
+      if (!previous || w.label !== 'N' || previous.label !== 'N' || previous.post || startsCapital(w.text)) return false;
+      return isPlural(lower(w.text)) !== isPlural(lower(previous.text));
+    });
+  }
+
+  // Where one sentence ends and the next begins. compromise knows that "Mr. Smith" is one.
+  function splitSentences(text) {
+    const pieces = [];
+    let at = 0;
+    for (const s of nlp(text).json({ text: true, terms: false })) {
+      const t = (s.text || '').trim();
+      const found = t === '' ? -1 : text.indexOf(t, at);
+      if (found < 0) continue;
+      pieces.push(text.slice(at, found + t.length));
+      at = found + t.length;
+    }
+    const rest = text.slice(at);
+    if (rest.trim() === '') return { pieces, tail: rest };
+    // Whatever wasn't matched belongs to the last sentence, so nothing typed is ever lost.
+    if (pieces.length) pieces[pieces.length - 1] += rest.trimEnd(); else pieces.push(rest.trimEnd());
+    return { pieces, tail: rest.slice(rest.trimEnd().length) };
+  }
+
+  // Text to blocks. Pass the previous document to keep its sentences, with any blocks fixed by hand, where their text
+  // hasn't changed.
+  function read(text, previous) {
+    const { pieces, tail } = splitSentences(text);
+    const kept = new Map();
+    for (const s of previous ? previous.sentences : []) kept.set(writeSentence(s).trim(), s);
+    return {
+      sentences: pieces.map(piece => {
+        const old = kept.get(piece.trim());
+        if (!old) return readSentence(piece);
+        const same = copy(old);
+        if (same.words.length) same.words[0].before = piece.match(/^\s*/)[0];
+        return same;
+      }),
+      tail,
+    };
+  }
+
+  // ------------------------------------------------------------------------------------------------------- writing
+
+  const writeWord = w => w.before + w.pre + w.text + w.post;
+  const writeSentence = s => s.words.map(writeWord).join('');
+  const write = doc => doc.sentences.map(writeSentence).join('') + doc.tail;
+
+  // The sentence's blocks as plain text: { who: 'The old dog', action: 'slept', ... }
+  function blocksOf(sentence) {
+    const blocks = {};
+    for (const w of sentence.words) if (w.block) blocks[w.block] = (blocks[w.block] ? blocks[w.block] + ' ' : '') + w.text;
+    return blocks;
+  }
+
+  // Neighbouring words that share a block, in sentence order: [{ block, from, to }], 'to' not included.
+  function runsOf(sentence) {
+    const runs = [];
+    sentence.words.forEach((w, i) => {
+      const last = runs[runs.length - 1];
+      if (last && last.block === w.block) last.to = i + 1;
+      else runs.push({ block: w.block, from: i, to: i + 1 });
+    });
+    return runs;
+  }
+
+  // ------------------------------------------------------------------------------------------------------ changing
+
+  const copy = value => JSON.parse(JSON.stringify(value));
+  const sameCase = (from, to) => (startsCapital(from) ? capital(to) : to);
+
+  // Who the verb has to agree with: '1' for I, '3' for he or the dog, 'many' for we, you or the dogs. Null when there's
+  // nobody, as in "Close the door".
+  function numberOf(sentence) {
+    const all = sentence.words.filter(w => w.role === 'subject' || w.role === 'relative verb');
+    let head = [];
+    for (const w of all) {
+      if (head.length && (w.label === 'P' || w.role === 'relative verb' || RELATIVE.has(lower(w.text)))) break;
+      head.push(w);
+    }
+    head = head.filter(w => w.role === 'subject');
+    const named = head.filter(w => 'NO'.includes(w.label));
+    if (!named.length) return head.length ? '3' : null;
+    if (named.length > 1 && head.some(w => lower(w.text) === 'and')) return 'many';
+    const last = named[named.length - 1];
+    const k = lower(last.text).replace(/'(m|re|s|ll|ve|d)$/, '');
+    if (k === 'i') return '1';
+    if (PRONOUN.has(k)) return PLURAL_PRONOUN.has(k) ? 'many' : '3';
+    for (const w of head) {
+      if (w.label !== 'D') continue;
+      if (ONE_WORD.has(lower(w.text))) return '3';
+      if (MANY_WORD.has(lower(w.text))) return 'many';
+    }
+    return isPlural(k) ? 'many' : '3';
+  }
+
+  const BE_FORMS = {
+    present: { 1: 'am', 3: 'is', many: 'are' },
+    past: { 1: 'was', 3: 'was', many: 'were' },
+  };
+
+  // Splits "doesn't" into { verb: 'does', not: "n't" }.
+  function unglue(word) {
+    const k = lower(word);
+    if (/n't$/.test(k) && k !== "won't" && k !== "can't") return { verb: k.slice(0, -3), not: "n't" };
+    if (/^(is|are|was|were|do|does|did|has|have|had)nt$/.test(k)) return { verb: k.slice(0, -2), not: 'nt' };
+    return { verb: k, not: '' };
+  }
+
+  // The first verb of the group, in a given tense, agreeing with the subject.
+  function finite(base, tense, number) {
+    if (base === 'be') return BE_FORMS[tense][number || '3'];
+    const f = formsOf(base);
+    return tense === 'past' ? f.past : number === '3' ? f.s : f.base;
+  }
+
+  // 'present' or 'past', or null when it can't be told: "put" is both.
+  function tenseOf(verb, number) {
+    if (baseOf(verb) === 'be') return verb === 'was' || verb === 'were' ? 'past' : 'present';
+    const f = formsOf(baseOf(verb));
+    if (verb === f.s) return 'present';
+    if (verb === f.past && verb === f.base) return number === '3' ? 'past' : null;
+    if (verb === f.past) return 'past';
+    return verb === f.base ? 'present' : null;
+  }
+
+  // One change being made: a copy of the sentence, and a list of whatever had to be changed along with it.
+  function begin(doc, at) {
+    const next = Object.assign({}, doc, { sentences: doc.sentences.slice() });
+    const sentence = copy(doc.sentences[at]);
+    next.sentences[at] = sentence;
+    const also = [];
+    return {
+      sentence, also,
+      words: sentence.words,
+      retext(w, text) {
+        let to = sameCase(w.text, text);
+        if (w.text.includes('’')) to = to.replace(/'/g, '’');
+        if (to !== w.text) { also.push({ from: w.text, to }); w.text = to; }
+      },
+      insert(i, text, like) {
+        const w = Object.assign({}, like, { before: ' ', pre: '', post: '', text });
+        const after = sentence.words[i];
+        if (i === 0 && after) {
+          w.before = after.before;
+          after.before = ' ';
+          if (startsCapital(after.text) && !isName(after.text) && after.text !== 'I') {
+            w.text = capital(w.text);
+            after.text = after.text.charAt(0).toLowerCase() + after.text.slice(1);
+          }
+          w.pre = after.pre;
+          after.pre = '';
+        }
+        sentence.words.splice(i, 0, w);
+        also.push({ from: '', to: w.text });
+      },
+      remove(i) {
+        const [gone] = sentence.words.splice(i, 1);
+        also.push({ from: gone.text, to: '' });
+        tidyGap(sentence.words, i, gone);
+      },
+      done: () => ({ doc: next, also }),
+    };
+  }
+
+  // After taking a word out: its punctuation and its capital letter move to its neighbours.
+  function tidyGap(words, i, gone) {
+    const previous = words[i - 1];
+    const following = words[i];
+    if (gone.post && previous) previous.post += gone.post;
+    if (gone.pre && following) following.pre = gone.pre + following.pre;
+    if (!previous && following) {
+      following.before = gone.before;
+      if (startsCapital(gone.text)) following.text = capital(following.text);
+    }
+  }
+
+  // Makes the verb match its subject again, if who it agrees with has changed.
+  function agree(change, before) {
+    const { sentence, words } = change;
+    const number = numberOf(sentence);
+    if (number === null || before === null || number === before) return;
+    const targets = [words.find(w => w.role === 'verb')].concat(words.filter(w => w.role === 'relative verb'));
+    for (const w of targets) {
+      if (!w || MODAL.has(lower(w.text))) continue;
+      const { verb, not } = unglue(w.text);
+      if (verb === 'will' || verb === "won't") continue;
+      const tense = tenseOf(verb, before);
+      if (!tense || (tense === 'past' && baseOf(verb) !== 'be')) continue;
+      const form = finite(baseOf(verb), tense, number);
+      if (form === 'am' && not) {
+        change.retext(w, 'am');
+        change.insert(words.indexOf(w) + 1, 'not', Object.assign({}, w, { label: 'R', role: null }));
+      } else change.retext(w, form + not);
+    }
+  }
+
+  function fixArticle(change, i) {
+    const w = change.words[i];
+    const next = change.words[i + 1];
+    if (w && next && /^an?$/.test(lower(w.text))) change.retext(w, wantsAn(next.text) ? 'an' : 'a');
+  }
+
+  // The words in front of a noun have to match it: "a dog" but "some dogs", "this dog" but "these dogs".
+  function fixDeterminer(change, noun, addArticle) {
+    const { words } = change;
+    const at = words.indexOf(noun);
+    let i = at - 1;
+    while (i >= 0 && words[i].block === noun.block && 'JR'.includes(words[i].label)) i--;
+    const d = i >= 0 && words[i].label === 'D' && words[i].block === noun.block ? words[i] : null;
+    const many = isPlural(lower(noun.text));
+    if (!d) {
+      const start = i + 1;
+      const bareNoun = !(words[i] && words[i].block === noun.block && words[i].label !== 'P');
+      if (addArticle && !many && bareNoun && !isName(noun.text))
+        change.insert(start, wantsAn(words[start].text) ? 'an' : 'a', Object.assign({}, words[start], { label: 'D' }));
+      return;
+    }
+    const k = lower(d.text);
+    if (many) {
+      if (k === 'a' || k === 'an') change.retext(d, 'some');
+      else if (k === 'this') change.retext(d, 'these');
+      else if (k === 'that') change.retext(d, 'those');
+    } else {
+      if (k === 'these') change.retext(d, 'this');
+      else if (k === 'those') change.retext(d, 'that');
+      else if (k === 'some' && pluralOf(lower(noun.text)) !== lower(noun.text)) change.retext(d, 'a');
+      else if (k === 'many' || k === 'several' || k === 'few' || k === 'both') change.retext(d, 'a');
+      else if (MANY_WORD.has(k)) change.retext(d, 'one');
+    }
+    fixArticle(change, words.indexOf(d));
+  }
+
+  // "I'm" swapped for "she" becomes "she's".
+  function carryShortened(old, typed, number) {
+    const tail = lower(old).match(/'(m|re|s|ll|ve|d)$/);
+    if (!tail || /'/.test(typed)) return typed;
+    if (tail[1] === 'm' || tail[1] === 're') return typed + { 1: "'m", 3: "'s", many: "'re" }[number];
+    if (tail[1] === 've') return typed + (number === '3' ? "'s" : "'ve");
+    if (tail[1] === 's') return typed + { 1: "'m", 3: "'s", many: "'re" }[number];
+    return typed + tail[0];
+  }
+
+  // Replaces the words from..to (not including to) with typed text. Returns { doc, also }, where 'also' lists what else
+  // had to change: [{ from: 'sleeps', to: 'sleep' }]. Empty text takes the words out.
+  function replace(doc, at, from, to, text) {
+    const change = begin(doc, at);
+    const { sentence, words } = change;
+    const before = numberOf(sentence);
+    const old = words.slice(from, to);
+    const typed = (text.match(/\S+/g) || []).map(makeWord);
+    if (!old.length || (!typed.length && old.length === words.length)) return { doc, also: [] };
+
+    if (!typed.length) {
+      for (const w of old) {
+        const i = words.indexOf(w);
+        words.splice(i, 1);
+        tidyGap(words, i, w);
+      }
+      fixArticle(change, from - 1);
+      agree(change, before);
+      return change.done();
+    }
+
+    const first = old[0];
+    const last = old[old.length - 1];
+    if (typed.length === 1 && old.length === 1) {
+      const w = typed[0];
+      const k = lower(w.text);
+      w.label = first.label;
+      if ('NO'.includes(first.label)) w.label = PRONOUN.has(k.replace(/'.*$/, '')) ? 'O' : 'N';
+      // Typing "doze" over "slept" means "dozed".
+      const tag = labelAlone(w);
+      if (first.label === 'V' && !AUX.has(k) && !AUX.has(lower(first.text)) && (tag === 'V' || tag === 'N' || tag === 'J')) {
+        const form = formOf(lower(first.text));
+        if (form !== 'base' && baseOf(k) === k) {
+          const fitted = sameCase(w.text, formsOf(k)[form]);
+          if (fitted !== w.text) { change.also.push({ from: w.text, to: fitted }); w.text = fitted; }
+        }
+      }
+    } else {
+      label(typed);
+      const end = typed[typed.length - 1];
+      if (last.label === 'N' && !'NO'.includes(end.label)) end.label = 'N';
+    }
+    const subject = old.some(w => w.role === 'subject');
+    const verb = old.some(w => w.role === 'verb');
+    const blocks = new Set(old.map(w => w.block));
+    for (const w of typed) {
+      w.before = ' ';
+      w.block = blocks.size === 1 ? first.block : typed.length === old.length ? old[typed.indexOf(w)].block : first.block;
+      w.role = subject ? 'subject' : verb && w.label === 'V' ? 'verb' : typed.length === 1 ? first.role : null;
+    }
+    typed[0].before = first.before;
+    typed[0].pre = first.pre + typed[0].pre;
+    typed[typed.length - 1].post += last.post;
+    if (from === 0 && startsCapital(first.text)) typed[0].text = capital(typed[0].text);
+    words.splice(from, old.length, ...typed);
+
+    if (typed.length === 1 && old.length === 1 && /'/.test(lower(first.text)) && first.label === 'O')
+      typed[0].text = carryShortened(first.text, typed[0].text, numberOf(sentence) || '3');
+
+    const noun = typed.filter(w => w.label === 'N').pop();
+    if (noun && old.length === 1) fixDeterminer(change, noun, false);
+    fixArticle(change, words.indexOf(typed[0]) - 1);
+    agree(change, before);
+    return change.done();
+  }
+
+  const labelAlone = w => { const one = [Object.assign({}, w)]; label(one); return one[0].label; };
+
+  // Changes "the dog" to "the dogs" or back.
+  function setNumber(doc, at, i, many) {
+    const change = begin(doc, at);
+    const before = numberOf(change.sentence);
+    const w = change.words[i];
+    const k = lower(w.text);
+    w.text = sameCase(w.text, many ? pluralOf(k) : singularOf(k));
+    fixDeterminer(change, w, true);
+    agree(change, before);
+    return change.done();
+  }
+
+  // Moves the sentence to 'past', 'present' or 'future'. Null when it can't: "can sleep", "Close the door".
+  function setTense(doc, at, tense) {
+    const change = begin(doc, at);
+    const { sentence, words } = change;
+    const number = numberOf(sentence);
+    const verbs = words.filter(w => w.role === 'verb');
+    const first = verbs[0];
+    if (!first || number === null) return null;
+    const k = lower(first.text);
+    if (MODAL.has(k)) return null;
+    const next = verbs[1];
+    const will = k === 'will' || k === 'wont' || k === "won't";
+
+    if (will) {
+      if (tense === 'future') return change.done();
+      if (!next) return null;
+      const base = baseOf(lower(next.text));
+      const i = words.indexOf(first);
+      const glued = k !== 'will';
+      const helper = base === 'be' || (base === 'have' && verbs.length > 2);
+      const not = glued ? (k === 'wont' ? 'nt' : "n't") : '';
+      if (helper) {
+        // "won't be" to "isn't", "will never have" to "has never". In a question the two are apart: "Will it be".
+        if (sentence.inverted) return null;
+        if (glued && finite(base, tense, number) === 'am') return null;
+        change.retext(first, finite(base, tense, number) + not);
+        change.remove(words.indexOf(next));
+      } else if (glued || sentence.inverted || (words[i + 1] && lower(words[i + 1].text) === 'not')) {
+        change.retext(first, finite('do', tense, number) + not);
+      } else {
+        change.retext(next, finite(base, tense, number));
+        change.remove(i);
+      }
+      return change.done();
+    }
+
+    const { verb, not } = unglue(first.text);
+    const base = baseOf(verb);
+    if (!['s', 'past', 'base'].includes(formOf(verb)) && base !== 'be') return null;
+    if (tense !== 'future') {
+      const form = finite(base, tense, number);
+      if (form === 'am' && not) {
+        change.retext(first, 'am');
+        change.insert(words.indexOf(first) + 1, 'not', Object.assign({}, first, { label: 'R', role: null }));
+      } else change.retext(first, form + not);
+      return change.done();
+    }
+
+    const willNot = not === '' ? 'will' : not === 'nt' ? 'wont' : "won't";
+    if (base === 'do' && next) {
+      change.retext(first, willNot);
+    } else if (base === 'be' || (base === 'have' && next)) {
+      if (sentence.inverted) return null;
+      change.retext(first, willNot);
+      let i = words.indexOf(first) + 1;
+      while (words[i] && words[i].label === 'R' && words[i].block === 'action') i++;
+      change.insert(i, base, first);
+    } else {
+      let i = words.indexOf(first);
+      change.retext(first, base);
+      while (i > 0 && words[i - 1].label === 'R' && words[i - 1].role !== 'subject' && words[i - 1].block !== 'aside') i--;
+      change.insert(i, 'will', first);
+    }
+    return change.done();
+  }
+
+  // The ready-made changes for one word: [{ id, name, text, current, result }]. 'result' is what replace() returns.
+  function optionsFor(doc, at, i) {
+    const sentence = doc.sentences[at];
+    const w = sentence.words[i];
+    const k = lower(w.text);
+    if (w.label === 'N' && w.block !== 'when' && !/'/.test(k)) {
+      const name = isName(w.text) || (i > 0 && startsCapital(w.text));
+      const one = singularOf(k);
+      const many = pluralOf(k);
+      if (name || one === many) return [];
+      const plural = isPlural(k);
+      return [false, true].map(wanted => ({
+        id: wanted ? 'many' : 'one',
+        name: wanted ? 'more than one' : 'just one',
+        text: wanted ? many : one,
+        current: wanted === plural,
+        result: wanted === plural ? null : setNumber(doc, at, i, wanted),
+      }));
+    }
+    if (w.role === 'verb') {
+      const group = s => s.words.filter(x => x.block === 'action' && (x.role === 'verb' || NEGATIVE.has(lower(x.text))))
+        .map(x => x.text).join(' ');
+      const now = writeSentence(sentence);
+      const options = ['past', 'present', 'future'].map(id => {
+        const result = setTense(doc, at, id);
+        if (!result) return null;
+        const after = result.doc.sentences[at];
+        return { id, name: { past: 'before', present: 'now', future: 'later' }[id], text: lower(group(after)),
+          // The option already shows the whole verb, so there's nothing more to report.
+          current: writeSentence(after) === now, result: { doc: result.doc, also: [] } };
+      }).filter(Boolean);
+      return options.length > 1 ? options : [];
+    }
+    return [];
+  }
+
+  // Puts words in a block by hand. Null means no block.
+  function setBlock(doc, at, from, to, block) {
+    const change = begin(doc, at);
+    const { sentence, words } = change;
+    const firstVerb = words.findIndex(w => w.role === 'verb');
+    for (let i = from; i < to; i++) {
+      const w = words[i];
+      if (w.block === block) continue;
+      w.block = block;
+      w.role = null;
+      if (block === 'action' && !'RP'.includes(w.label)) { w.label = 'V'; w.role = 'verb'; }
+      if (block === 'who') {
+        if (w.label === 'V') w.label = 'N';
+        if (!(sentence.passive && firstVerb >= 0 && i > firstVerb)) w.role = 'subject';
+      }
+    }
+    return change.done();
+  }
+
+  return { BLOCKS, LABELS, verbForms: word => Object.assign({}, formsOf(baseOf(lower(word)))), read, write, writeSentence, blocksOf, runsOf, replace, optionsFor, setBlock };
+});
