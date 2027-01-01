@@ -1,0 +1,33 @@
+{
+  "about": "A second set, written before any grouping rules existed. Don't tune rules by looking at which of these fail: the gap between this score and the one for sentences.json shows how much the rules were fitted to the first set. Same blocks and same comparison as sentences.json.",
+  "sentences": [
+    { "id": 101, "group": "plain", "text": "The baker opened her shop early.", "blocks": { "who": "The baker", "action": "opened", "what": "her shop", "when": "early" } },
+    { "id": 102, "group": "plain", "text": "Rain fell all night.", "blocks": { "who": "Rain", "action": "fell", "when": "all night" } },
+    { "id": 103, "group": "plain", "text": "My uncle grows tomatoes behind the shed.", "blocks": { "who": "My uncle", "action": "grows", "what": "tomatoes", "where": "behind the shed" } },
+    { "id": 104, "group": "plain", "text": "Maria sent her friend a postcard.", "blocks": { "who": "Maria", "action": "sent", "toWhom": "her friend", "what": "a postcard" } },
+    { "id": 105, "group": "plain", "text": "The teacher is reading a story to the class.", "blocks": { "who": "The teacher", "action": "is reading", "what": "a story", "toWhom": "to the class" } },
+    { "id": 106, "group": "plain", "text": "That film was boring.", "blocks": { "who": "That film", "action": "was", "what": "boring" } },
+    { "id": 107, "group": "plain", "text": "We will meet at the station tomorrow.", "blocks": { "who": "We", "action": "will meet", "where": "at the station", "when": "tomorrow" } },
+    { "id": 108, "group": "plain", "text": "The children quickly ate the cake.", "blocks": { "who": "The children", "how": "quickly", "action": "ate", "what": "the cake" } },
+    { "id": 109, "group": "plain", "text": "In summer, the river dries up.", "blocks": { "when": "In summer", "who": "the river", "action": "dries up" } },
+    { "id": 110, "group": "plain", "text": "Ben is a nurse.", "blocks": { "who": "Ben", "action": "is", "what": "a nurse" } },
+
+    { "id": 111, "group": "tricky", "text": "The letter was written by my grandmother.", "blocks": { "what": "The letter", "action": "was written", "who": "by my grandmother" } },
+    { "id": 112, "group": "tricky", "text": "Nobody answered the phone.", "blocks": { "who": "Nobody", "action": "answered", "what": "the phone" } },
+    { "id": 113, "group": "tricky", "text": "I haven't seen that movie yet.", "negative": true, "blocks": { "who": "I", "action": "haven't seen", "what": "that movie", "when": "yet" } },
+    { "id": 114, "group": "tricky", "text": "Did the parcel arrive on Monday?", "kind": "question", "blocks": { "action": "Did arrive", "who": "the parcel", "when": "on Monday" } },
+    { "id": 115, "group": "tricky", "text": "Where did you park the car?", "kind": "question", "blocks": { "where": "Where", "action": "did park", "who": "you", "what": "the car" } },
+    { "id": 116, "group": "tricky", "text": "Turn the lights off before you leave.", "kind": "command", "blocks": { "action": "Turn off", "what": "the lights", "when": "before you leave" } },
+    { "id": 117, "group": "tricky", "text": "The woman who lives next door plays the violin.", "blocks": { "who": "The woman who lives next door", "action": "plays", "what": "the violin" } },
+    { "id": 118, "group": "tricky", "text": "He fell asleep because the lecture was dull.", "blocks": { "who": "He", "action": "fell", "what": "asleep", "why": "because the lecture was dull" }, "also": [ { "who": "He", "action": "fell asleep", "why": "because the lecture was dull" } ] },
+    { "id": 119, "group": "tricky", "text": "There were three cups on the table.", "blocks": { "action": "were", "who": "three cups", "where": "on the table" } },
+    { "id": 120, "group": "tricky", "text": "I want my bike repaired.", "blocks": { "who": "I", "action": "want", "what": "my bike repaired" } },
+    { "id": 121, "group": "tricky", "text": "She ate the soup with a spoon.", "blocks": { "who": "She", "action": "ate", "what": "the soup", "how": "with a spoon" } },
+    { "id": 122, "group": "tricky", "text": "The old lock needs a new key.", "blocks": { "who": "The old lock", "action": "needs", "what": "a new key" } },
+
+    { "id": 123, "group": "messy", "text": "ok so the printer died this morning", "blocks": { "aside": "ok so", "who": "the printer", "action": "died", "when": "this morning" } },
+    { "id": 124, "group": "messy", "text": "does anyone have a spare charger or something", "kind": "question", "blocks": { "action": "does have", "who": "anyone", "what": "a spare charger", "aside": "or something" } },
+    { "id": 125, "group": "messy", "text": "my neighbour keeps parking in my spot lol", "blocks": { "who": "my neighbour", "action": "keeps parking", "where": "in my spot", "aside": "lol" } },
+    { "id": 126, "group": "messy", "text": "honestly i dont understand this form at all", "negative": true, "blocks": { "aside": "honestly", "who": "i", "action": "dont understand", "what": "this form", "how": "at all" } }
+  ]
+}

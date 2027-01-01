@@ -6,7 +6,7 @@ Build sentences, and later paragraphs, out of visible blocks.
 |---|---|---|
 | The old dog | slept | by the fire |
 
-**Status: planning.** There is no program yet, only notes and test sentences.
+**Status: planning.** There is no program yet, only notes, test sentences and an experiment.
 
 The plan is four jobs, plus a visual builder any web page can include:
 
@@ -19,4 +19,5 @@ It will be written in JavaScript and run in the browser, without a server.
 
 - [TODO.md](TODO.md): what's next
 - [WORKLOG.md](WORKLOG.md): decisions, and the reasons for them
-- [tests/sentences.json](tests/sentences.json): 30 sentences with the blocks we want back
+- [tests/](tests): sentences with the blocks we want back
+- [spikes/compare-libraries/](spikes/compare-libraries): the experiment that compared two JavaScript language libraries

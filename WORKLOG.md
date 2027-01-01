@@ -29,7 +29,7 @@ re-interpret them or search stored data for similar data.
 - First version: one page. Type a sentence, see its blocks, swap a word, watch the sentence rewrite itself.
 
 ### How text might become blocks
-Looked up, nothing installed (npm details as of 2027-01-01):
+What was on offer (npm details as of 2027-01-01). The first two were then tested, see the next section:
 
 | Option | Size unpacked | Licence | Notes |
 |---|---|---|---|
@@ -45,6 +45,40 @@ measure that before choosing.
 Choices made in those sentences (Claude's, open to change):
 - "Who" is the doer, even when the grammar says otherwise: in "The window was broken by the storm", who is the storm.
 - Words that add nothing ("like", "lol", "and stuff") go in an "aside" block, so they can be dropped.
+
+### compromise against wink-nlp
+Both were put under the same grouping rules (`spikes/compare-libraries/group.mjs`), so a difference in score comes from
+how each labels words.
+
+| Test | compromise | wink-nlp |
+|---|---|---|
+| First set, 30 sentences, every block right | 29 | 27 |
+| Fresh set, 26 sentences, every block right | 25 | 21 |
+| Word labels right, both sets | 351 of 361 | 346 of 361 |
+| *Alice in Wonderland*, 24 random sentences, who and action right | 17 | 17 |
+| Changes word forms (dogs, slept, will sleep) | yes | no, only finds the base form |
+| Browser download, compressed | about 150 KB | about 1 MB |
+
+**Recommended: `compromise`.** Over the first two sets it alone was right 7 times and wink-nlp alone once. That's a small
+sample, so the accuracy lead is likely but not proven. Changing word forms settles it, because the "write" job needs that.
+
+How far to trust these numbers:
+- **The first two sets flatter the rules.** Claude wrote the sentences, the labels and the rules, and the rules get every
+  sentence right when given hand-made labels. The Alice score is the realistic one.
+- Alice was marked before anything was run, and only for who and action. Sentences with speech marks were left out, so
+  the whole book would be harder. Curly apostrophes were straightened, and a stray space in "pennyworth" fixed.
+- The rules were not changed after seeing any score.
+
+What went wrong:
+- On Alice, almost every miss was the rules, not the library: a clause in front ("While she was looking...", "if you
+  only..."), a second clause after "and", and openers such as "Here" and "Alas". **That's where the work is.**
+- wink-nlp mostly mistakes verbs for nouns ("Dogs sleep", "Close the door"), and then there's no action to find.
+- compromise reads "Time flies like an arrow" as an order to time some flies.
+- compromise's plural changes every noun: "The old dogs sleep by the fires". The verb follows by itself, which is good,
+  but we must change only the chosen block.
+
+To settle: in "I must have been changed", is "I" the who? By our own rule (who is the doer) nobody is named, and the rules
+left it empty. It was marked as "I", so it counts as a miss for both.
 
 ### Possible parts to borrow
 - From flowchart editors: blocks holding several elements, with links to individual elements.

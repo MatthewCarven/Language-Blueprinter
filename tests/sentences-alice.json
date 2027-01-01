@@ -1,0 +1,29 @@
+{
+  "about": "Random sentences from Alice's Adventures in Wonderland (public domain), drawn with spikes/compare-libraries/sample-book.mjs, 25 with seed 1, minus one chapter heading. Marked before any library was run on them. Only 'who' and 'action' of the main clause are marked (the first one, when several are joined). Each lists every answer that counts as right; an empty string means there shouldn't be one.",
+  "sentences": [
+    { "id": 201, "text": "I almost think I can remember feeling a little different.", "who": ["I"], "action": ["think"] },
+    { "id": 203, "text": "Here the other guinea-pig cheered, and was suppressed.", "who": ["the other guinea-pig"], "action": ["cheered"] },
+    { "id": 204, "text": "The Caterpillar was the first to speak.", "who": ["The Caterpillar"], "action": ["was"] },
+    { "id": 205, "text": "Who would not give all else for two pennyworth only of beautiful Soup?", "who": ["Who"], "action": ["would not give"] },
+    { "id": 206, "text": "Now, if you only kept on good terms with him, he'd do almost anything you liked with the clock.", "who": ["he", "he'd"], "action": ["do", "'d do"] },
+    { "id": 207, "text": "The Mock Turtle went on.", "who": ["The Mock Turtle"], "action": ["went on"] },
+    { "id": 208, "text": "So she went in search of her hedgehog.", "who": ["she"], "action": ["went"] },
+    { "id": 209, "text": "Turn that Dormouse out of court!", "who": [""], "action": ["Turn", "Turn out"] },
+    { "id": 210, "text": "Five and Seven said nothing, but looked at Two.", "who": ["Five and Seven"], "action": ["said"] },
+    { "id": 211, "text": "So they couldn't get them out again.", "who": ["they"], "action": ["couldn't get", "couldn't get out"] },
+    { "id": 212, "text": "I wonder if I've been changed in the night?", "who": ["I"], "action": ["wonder"] },
+    { "id": 213, "text": "The baby grunted again, and Alice looked very anxiously into its face to see what was the matter with it.", "who": ["The baby"], "action": ["grunted"] },
+    { "id": 214, "text": "While she was looking at the place where it had been, it suddenly appeared again.", "who": ["it"], "action": ["appeared"] },
+    { "id": 215, "text": "Even the Duchess sneezed occasionally; and as for the baby, it was sneezing and howling alternately without a moment's pause.", "who": ["the Duchess", "Even the Duchess"], "action": ["sneezed"] },
+    { "id": 216, "text": "Alice went timidly up to the door, and knocked.", "who": ["Alice"], "action": ["went", "went up"] },
+    { "id": 217, "text": "Alice looked up, and there stood the Queen in front of them, with her arms folded, frowning like a thunderstorm.", "who": ["Alice"], "action": ["looked up", "looked"] },
+    { "id": 218, "text": "The Mock Turtle sighed deeply, and drew the back of one flapper across his eyes.", "who": ["The Mock Turtle"], "action": ["sighed"] },
+    { "id": 219, "text": "The first witness was the Hatter.", "who": ["The first witness"], "action": ["was"] },
+    { "id": 220, "text": "William's conduct at first was moderate.", "who": ["William's conduct"], "action": ["was"] },
+    { "id": 221, "text": "There was a sound of many footsteps, and Alice looked round, eager to see the Queen.", "who": ["a sound of many footsteps", "a sound"], "action": ["was"] },
+    { "id": 222, "text": "I must have been changed for Mabel!", "who": ["I"], "action": ["must have been changed"] },
+    { "id": 223, "text": "So they had to fall a long way.", "who": ["they"], "action": ["had to fall", "had"] },
+    { "id": 224, "text": "Would not, could not, would not, could not, would not join the dance.", "who": [""], "action": ["Would not", "would not join", "Would not could not would not could not would not join"] },
+    { "id": 225, "text": "Alas! it was too late to wish that!", "who": ["it"], "action": ["was"] }
+  ]
+}

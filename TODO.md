@@ -9,8 +9,9 @@
 
 ## To settle before any code
 - [x] Which blocks a plain English sentence has: first draft in `tests/sentences.json`
-- [ ] How typed text becomes blocks: score `compromise` and `wink-nlp` on `tests/sentences.json`, each with simple
-      grouping rules on top. If both do badly on the tricky ones, look at a small neural parser
+- [x] How typed text becomes blocks: `compromise` labels the words, our own rules group them. Scored against `wink-nlp`
+      (2027-01-01, see WORKLOG.md)
+- [ ] When nobody is named as the doer ("I must have been changed"), what goes in "who"?
 
 ## First version (proposed)
 - [ ] Type a sentence, see its blocks
@@ -19,6 +20,8 @@
 - [ ] Measure it: a set of sentences with known right blocks, and how many it gets
 
 ## After that
+- [ ] Teach the rules about sentences with more than one clause: "While she...", "if you...", "..., and Alice looked".
+      Check on a new draw from the book (another seed), as the first one has been looked at
 - [ ] Suggest words for a gap
 - [ ] Search a book with a gap in the sentence
 - [ ] Profiles, so other programs can choose their own blocks and matching
