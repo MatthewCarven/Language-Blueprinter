@@ -1,0 +1,48 @@
+{
+  "about": "Sentences with the blocks we want back. Used to compare ways of reading English, and later to catch regressions. Compare a block by its words, ignoring case and punctuation, because some blocks are split in the sentence ('Pick the rubbish up'). 'also' lists other right answers.",
+  "blocks": {
+    "who": "the one doing it, or the one being described",
+    "action": "the verb and its helpers, including not/never",
+    "what": "the thing acted on, or what someone or something is",
+    "toWhom": "who receives it",
+    "where": "place",
+    "when": "time",
+    "how": "manner",
+    "why": "reason",
+    "aside": "words that add nothing to the meaning and can be dropped"
+  },
+  "sentences": [
+    { "id": 1, "group": "plain", "text": "The old dog slept by the fire.", "blocks": { "who": "The old dog", "action": "slept", "where": "by the fire" } },
+    { "id": 2, "group": "plain", "text": "Dogs sleep.", "blocks": { "who": "Dogs", "action": "sleep" } },
+    { "id": 3, "group": "plain", "text": "My sister painted the kitchen yesterday.", "blocks": { "who": "My sister", "action": "painted", "what": "the kitchen", "when": "yesterday" } },
+    { "id": 4, "group": "plain", "text": "She gave her brother a new bike.", "blocks": { "who": "She", "action": "gave", "toWhom": "her brother", "what": "a new bike" } },
+    { "id": 5, "group": "plain", "text": "She gave a new bike to her brother.", "blocks": { "who": "She", "action": "gave", "what": "a new bike", "toWhom": "to her brother" } },
+    { "id": 6, "group": "plain", "text": "The kids are playing in the garden.", "blocks": { "who": "The kids", "action": "are playing", "where": "in the garden" } },
+    { "id": 7, "group": "plain", "text": "The soup is cold.", "blocks": { "who": "The soup", "action": "is", "what": "cold" } },
+    { "id": 8, "group": "plain", "text": "She carefully folded the letter.", "blocks": { "who": "She", "how": "carefully", "action": "folded", "what": "the letter" } },
+    { "id": 9, "group": "plain", "text": "After dinner, Grandad dozed in his chair.", "blocks": { "when": "After dinner", "who": "Grandad", "action": "dozed", "where": "in his chair" } },
+    { "id": 10, "group": "plain", "text": "I can fix your resume.", "blocks": { "who": "I", "action": "can fix", "what": "your resume" } },
+    { "id": 11, "group": "plain", "text": "The run was long.", "blocks": { "who": "The run", "action": "was", "what": "long" } },
+    { "id": 12, "group": "plain", "text": "They run a shop in town.", "blocks": { "who": "They", "action": "run", "what": "a shop", "where": "in town" } },
+
+    { "id": 13, "group": "tricky", "text": "He has never eaten sushi.", "negative": true, "blocks": { "who": "He", "action": "has never eaten", "what": "sushi" } },
+    { "id": 14, "group": "tricky", "text": "The cat didn't drink its milk this morning.", "negative": true, "blocks": { "who": "The cat", "action": "didn't drink", "what": "its milk", "when": "this morning" } },
+    { "id": 15, "group": "tricky", "text": "The window was broken by the storm.", "note": "Passive. Who is the doer, not the grammatical subject.", "blocks": { "what": "The window", "action": "was broken", "who": "by the storm" } },
+    { "id": 16, "group": "tricky", "text": "Can you move the couch on Saturday?", "kind": "question", "blocks": { "action": "Can move", "who": "you", "what": "the couch", "when": "on Saturday" } },
+    { "id": 17, "group": "tricky", "text": "Who slept in my bed?", "kind": "question", "blocks": { "who": "Who", "action": "slept", "where": "in my bed" } },
+    { "id": 18, "group": "tricky", "text": "Close the door quietly.", "kind": "command", "blocks": { "action": "Close", "what": "the door", "how": "quietly" } },
+    { "id": 19, "group": "tricky", "text": "Pick the rubbish up before lunch.", "kind": "command", "blocks": { "action": "Pick up", "what": "the rubbish", "when": "before lunch" } },
+    { "id": 20, "group": "tricky", "text": "The man with the red hat sold me a boat.", "blocks": { "who": "The man with the red hat", "action": "sold", "toWhom": "me", "what": "a boat" } },
+    { "id": 21, "group": "tricky", "text": "The dog that bit me ran away.", "blocks": { "who": "The dog that bit me", "action": "ran away" } },
+    { "id": 22, "group": "tricky", "text": "We stayed home because it was raining.", "blocks": { "who": "We", "action": "stayed", "where": "home", "why": "because it was raining" } },
+    { "id": 23, "group": "tricky", "text": "There is a spider in the bath.", "note": "'There' belongs to no block.", "blocks": { "action": "is", "who": "a spider", "where": "in the bath" } },
+    { "id": 24, "group": "tricky", "text": "I need my resume fixed.", "blocks": { "who": "I", "action": "need", "what": "my resume fixed" } },
+    { "id": 25, "group": "tricky", "text": "I saw the man with the telescope.", "note": "Two right readings.", "blocks": { "who": "I", "action": "saw", "what": "the man with the telescope" }, "also": [ { "who": "I", "action": "saw", "what": "the man", "how": "with the telescope" } ] },
+    { "id": 26, "group": "tricky", "text": "Time flies like an arrow.", "blocks": { "who": "Time", "action": "flies", "how": "like an arrow" } },
+
+    { "id": 27, "group": "messy", "text": "i need someone to take my rubbish away lol", "blocks": { "who": "i", "action": "need", "what": "someone to take my rubbish away", "aside": "lol" } },
+    { "id": 28, "group": "messy", "text": "like i cant find my keys anywhere", "negative": true, "blocks": { "aside": "like", "who": "i", "action": "cant find", "what": "my keys", "where": "anywhere" } },
+    { "id": 29, "group": "messy", "text": "um so my brother fixed the car last week", "blocks": { "aside": "um so", "who": "my brother", "action": "fixed", "what": "the car", "when": "last week" } },
+    { "id": 30, "group": "messy", "text": "can someone help me pick out clothes and stuff", "kind": "question", "blocks": { "action": "can help", "who": "someone", "toWhom": "me", "what": "pick out clothes", "aside": "and stuff" } }
+  ]
+}
