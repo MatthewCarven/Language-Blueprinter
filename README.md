@@ -18,6 +18,8 @@ Type a sentence and see what each part is doing. Click a word to swap it, and th
 **Status: first version.** It works best on short sentences with one action. Longer ones, such as "While she was looking
 at it, it vanished", often come out wrong.
 
+Joined words count as two, so "I'm tired" is I / am / tired. Your text stays as you typed it.
+
 ## Using it
 
 Download the folder and open `index.html`. There's nothing to install, and nothing you type leaves your computer.

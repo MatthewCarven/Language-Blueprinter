@@ -174,3 +174,22 @@ How well it does, against labels Claude marked by hand before writing the rules 
 
 Found on the way: **"I'm tired", "It's cold" and "She's late" have no action.** The verb is stuck to "I'm" and the engine
 keeps that as one word. Not new, but these are everyday sentences. It's on the todo list.
+
+### Joined words
+Matthew's idea: "I'm", "it's" and "she's" are two words run together, and the apostrophe gives it away, so treat them as two.
+
+- "I'm tired" is now held as three words: "I", "'m" (full form "am") and "tired". The text stays as typed. The page shows
+  "am" with a small "'m" beside it, and `blocksOf` gives full words, so a search for "am" will find it.
+- **'s is the hard one.** It can be "is", "has", "us" ("let's") or an owner ("Tom's dog"), and an owner isn't split.
+  compromise tells them apart well. The engine adds two rules: "the baby's crying", and typing without apostrophes ("im",
+  "thats", and "its" when nothing is owned).
+- Changing a word keeps the join where it's still good English: "I'm" to "she's", but "I'll" to "Tom will".
+- All 46 sentences used while writing the rules split correctly, and so did 43 that weren't. Each gets the same blocks and
+  labels as the sentence written in full. Claude wrote both lists (`tests/joined-words.json`).
+- The new code was broken on purpose in 30 places. The tests notice 29, and the other one changes nothing.
+- "The dog that is barking is mine" also had no action, joined or not. Fixed.
+
+Still wrong:
+- "Don't", "can't" and "isn't" stay one word, labelled Action. They have an action, so the blocks work, but the "not" is hidden.
+- "What's it mean?" is read as "what is it mean". "Ill" and "id" without an apostrophe aren't split, as they're words too.
+- "I'm too tired to cook" takes "tired" as something done to I. So does "I am too tired to cook".

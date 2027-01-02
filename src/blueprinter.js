@@ -6,11 +6,13 @@
 // In Node:    const Blueprinter = require('./src/blueprinter.js');
 //
 // A document is { sentences, tail }. A sentence is { words, passive, inverted, existential }. A word is
-//   { before, pre, text, post, label, block, role, part }
+//   { before, pre, text, post, label, block, role, part, full }
 //   before  the space in front of it            label  what kind of word it is (see LABELS)
 //   pre     punctuation stuck to its front      block  which block it's in, or null
 //   post    punctuation stuck to its end        role   'subject', 'verb', 'relative verb' or null, for agreement
 //   part    only there if it was set by hand: what the word does inside its block. partsOf() works out the rest.
+//   full    only there if the word is written short and stuck to the one before. "I'm" is two words: "I", and "'m" with
+//           'am' as its full form.
 // Joining before + pre + text + post for every word gives back exactly the text that was typed.
 
 (function (root, make) {
@@ -51,6 +53,8 @@
   const lower = s => s.toLowerCase().replace(/[‘’]/g, "'");
   const capital = s => s.charAt(0).toUpperCase() + s.slice(1);
   const startsCapital = s => s !== '' && s.charAt(0) !== s.charAt(0).toLowerCase();
+  const inFull = w => w.full || w.text;
+  const said = w => lower(inFull(w)); // what a word is, however it's written: "am" for the "'m" in "I'm"
 
   // ---------------------------------------------------------------------------------------------------- word lists
 
@@ -87,10 +91,17 @@
   const QUANTITY = set('all many much few several more most');
   const QUANTITY_OF = set('lot lots couple plenty bit');
   const ALWAYS_SELECTS = set('a an the every my your our their its');
+  const OWNED = set('mine yours his hers ours theirs');
   const ASKS_WHICH = set('what which whose');
   // Words that strengthen or weaken the word after them.
   const DEGREE = set(`very too so really quite rather extremely incredibly almost nearly completely totally absolutely
     fairly slightly terribly awfully particularly especially perfectly highly far much more most less least as how`);
+  const SHORT = { am: "'m", is: "'s", has: "'s", us: "'s", are: "'re", have: "'ve", will: "'ll", would: "'d", had: "'d", did: "'d" };
+  // Joined words typed without their apostrophe. "Were", "well", "ill", "id", "hell", "shell", "shed" and "wed" are left
+  // out, as they're words themselves. "Its" can be either: see itsIsJoined.
+  const NO_APOSTROPHE = new Map(`i'm i've you're you've you'll he's she's it'll we've they're they've they'll that's what's
+    who's where's there's here's how's`.split(/\s+/).map(w => [w.replace("'", ''), w]));
+  const NEEDS_APOSTROPHE = set('were well ill id hell shell shed wed hed');
   const ALWAYS_PLURAL = set('clothes scissors trousers pants jeans shorts people police cattle');
 
   // base, past, past participle. compromise guesses wrongly when handed some of these ("left" gives "lefted"). Purr and
@@ -216,13 +227,58 @@
     return 'N';
   }
 
+  const termsOf = text => nlp(text).json({ terms: true }).flatMap(s => s.terms);
+  const plain = s => s.replace(/[‘’]/g, "'");
+
+  // "Its cold" is "it is cold", but "its old roof" has an owner. Read as "it is ...", an owner leaves a loose noun.
+  function itsIsJoined(words, i) {
+    const rest = words.slice(i + 1).map(w => Object.assign({}, w));
+    if (words[i].post || !rest.length) return false;
+    label([{ pre: '', text: 'it', post: '' }, { pre: '', text: 'is', post: '' }, ...rest]);
+    const next = rest.find((w, j) => !('RJ'.includes(w.label) || (w.label === 'D' && !ALWAYS_SELECTS.has(said(w)) && rest[j + 1])));
+    return !next || next.label !== 'N' || TIME_ALONE.has(said(next)) || OWNED.has(said(next));
+  }
+
+  // Cuts words that stand for two: "I'm" into "I" and "'m", "she's" into "she" and "'s". compromise knows when 's is "is",
+  // when it's "has", and when it shows an owner and has to stay. "Don't" isn't cut.
+  function splitJoined(words) {
+    const spelled = words.map((w, i) => {
+      const k = lower(w.text);
+      return k === 'its' && itsIsJoined(words, i) ? "it's" : NO_APOSTROPHE.get(k) || plain(w.text);
+    });
+    if (!spelled.some(s => s.includes("'"))) return words;
+    const terms = termsOf(words.map((w, i) => w.pre + spelled[i] + w.post).join(' ').replace(/[‘’]/g, "'"));
+    const verbs = terms.filter(t => t.tags.includes('Verb')).length;
+    let at = 0;
+    return words.flatMap((w, i) => {
+      const full = [];
+      for (let got = 0; at < terms.length && (got < bare(spelled[i]).length || terms[at].text === ''); at++) {
+        got += bare(terms[at].text).length;
+        full.push(terms[at].implicit);
+      }
+      const pieces = spelled[i].split(/(?=')/);
+      // "The baby's crying" is taken for a cry that the baby owns. With no other verb, it isn't.
+      if (pieces.length === 2 && pieces[1] === "'s" && !full[full.length - 1] && !verbs && !w.post && words[i + 1]
+        && /..ing$/.test(lower(words[i + 1].text)) && formOf(lower(words[i + 1].text)) === 'ing') full.push('is');
+      // The full forms come last: "guinea-pig's" is three words to compromise.
+      const ends = pieces.length < 2 ? [] : full.slice(1 - pieces.length);
+      if (!ends.length || !ends.every((f, n) => SHORT[f] === lower(pieces[n + 1]))) return [w];
+      let from = 0;
+      return pieces.map((piece, n) => {
+        const text = w.text.slice(from, from += piece.length);
+        return Object.assign({ before: n ? '' : w.before, pre: n ? '' : w.pre, text, post: n < pieces.length - 1 ? '' : w.post },
+          n ? { full: ends[n - 1] } : {});
+      });
+    });
+  }
+
   // Gives every word its label. compromise may cut words differently ("guinea-pig" is two to it), so its terms are
   // matched up by their letters. If that ever fails, each word is labelled by itself.
   function label(words) {
-    const termsOf = text => nlp(text).json({ terms: true }).flatMap(s => s.terms).filter(t => bare(t.text) !== '');
+    const lettered = text => termsOf(text).filter(t => bare(t.text) !== '');
     // It doesn't know "doesnt" or "havent", so it's shown the apostrophe. The typed spelling is kept.
-    const shown = w => (AUX.has(lower(w.text)) ? w.text.replace(/nt$/i, "n't") : w.text).replace(/[‘’]/g, "'");
-    const parts = termsOf(words.map(w => w.pre + shown(w) + w.post).join(' ').replace(/[‘’]/g, "'"));
+    const shown = w => w.full || plain(AUX.has(lower(w.text)) ? w.text.replace(/nt$/i, "n't") : w.text);
+    const parts = lettered(plain(words.map(w => w.pre + shown(w) + w.post).join(' ')));
     let at = 0;
     let lost = false;
     for (const w of words) {
@@ -237,10 +293,10 @@
       w.label = tags ? labelOf(tags) : 'I';
     }
     if (lost || at !== parts.length)
-      for (const w of words) w.label = bare(w.text) === '' ? 'I' : labelOf((termsOf(w.text)[0] || {}).tags || []);
+      for (const w of words) w.label = bare(w.text) === '' ? 'I' : labelOf((lettered(inFull(w))[0] || {}).tags || []);
 
     words.forEach((w, i) => {
-      const k = lower(w.text);
+      const k = said(w);
       if (k === 'and' || k === 'or' || k === 'but') w.label = 'C';
       if (k === 'where' || k === 'when' || k === 'why' || k === 'how') w.label = 'R';
       // "No dogs", but not "No, dogs" or "no longer". Also "many dogs" and "all the dogs", but not "more beautiful".
@@ -260,7 +316,7 @@
   // for how well they do. Returns what the rest of the engine needs to know about the sentence's shape.
   function group(words) {
     for (const w of words) { w.block = null; w.role = null; }
-    let ws = words.map(w => ({ w, k: lower(w.text), l: w.label, comma: /[,;:]/.test(w.post) }));
+    let ws = words.map(w => ({ w, k: said(w), l: w.label, comma: /[,;:]/.test(w.post) }));
     const add = (block, list) => { for (const x of list) x.w.block = block; };
 
     // Filler at either end.
@@ -329,7 +385,9 @@
           while (i < ws.length && ws[i].l !== 'V') i++;
           // In "the dog that bites me", bites goes with dog. In "the dog that I like", like doesn't.
           if (is(i, 'V') && ws.slice(pronoun + 1, i).every(x => x.l === 'R')) ws[i].w.role = 'relative verb';
-          while (is(i, 'V')) i++;
+          // In "the dog that is barking is mine", the second "is" belongs to the dog again.
+          const start = i;
+          while (is(i, 'V') && !(i > start && AUX.has(ws[i].k) && !AUX.has(ws[i - 1].k))) i++;
         } else i++;
       }
       subject = ws.slice(from, i);
@@ -422,7 +480,7 @@
   }
 
   function readSentence(text) {
-    const words = (text.match(/\s*\S+/g) || []).map(makeWord);
+    const words = splitJoined((text.match(/\s*\S+/g) || []).map(makeWord));
     label(words);
     let shape = group(words);
     if (!words.some(w => w.role === 'verb')) {
@@ -484,10 +542,10 @@
   const writeSentence = s => s.words.map(writeWord).join('');
   const write = doc => doc.sentences.map(writeSentence).join('') + doc.tail;
 
-  // The sentence's blocks as plain text: { who: 'The old dog', action: 'slept', ... }
+  // The sentence's blocks as plain text, in full words: { who: 'The old dog', action: 'slept', ... }
   function blocksOf(sentence) {
     const blocks = {};
-    for (const w of sentence.words) if (w.block) blocks[w.block] = (blocks[w.block] ? blocks[w.block] + ' ' : '') + w.text;
+    for (const w of sentence.words) if (w.block) blocks[w.block] = (blocks[w.block] ? blocks[w.block] + ' ' : '') + inFull(w);
     return blocks;
   }
 
@@ -502,8 +560,8 @@
 
   function partOf(words, i, nextPart) {
     const w = words[i];
-    const k = lower(w.text);
-    const at = j => (words[j] ? lower(words[j].text) : '');
+    const k = said(w);
+    const at = j => (words[j] ? said(words[j]) : '');
     const is = (j, labels) => Boolean(words[j]) && labels.includes(words[j].label);
     const next = w.post ? -1 : i + 1; // nothing reaches across a comma
     const previous = words[i - 1] && !words[i - 1].post ? i - 1 : -1;
@@ -575,7 +633,7 @@
     if (!named.length) return head.length ? '3' : null;
     if (named.length > 1 && head.some(w => lower(w.text) === 'and')) return 'many';
     const last = named[named.length - 1];
-    const k = lower(last.text).replace(/'(m|re|s|ll|ve|d)$/, '');
+    const k = lower(last.text);
     if (k === 'i') return '1';
     if (PRONOUN.has(k)) return PLURAL_PRONOUN.has(k) ? 'many' : '3';
     for (const w of head) {
@@ -616,6 +674,17 @@
     return verb === f.base ? 'present' : null;
   }
 
+  // Whether the short form of a word can be stuck to the one before: "she'll", but not "the dog'll" or "the dogs're".
+  const STICKS = {
+    am: set('i'), are: set('we you they'), have: set('i we you they would could should might must'), us: set('let'),
+    will: set('i you he she it we they'), would: set('i you he she it we they'), had: set('i you he she it we they'),
+  };
+  function sticks(previous, full) {
+    if (!previous || previous.post || !SHORT[full]) return false;
+    if (full === 'is' || full === 'has') return 'NOR'.includes(previous.label) && !/(s|x|z|ch|sh)$/.test(said(previous));
+    return Boolean(STICKS[full]) && STICKS[full].has(said(previous));
+  }
+
   // One change being made: a copy of the sentence, and a list of whatever had to be changed along with it.
   function begin(doc, at) {
     const next = Object.assign({}, doc, { sentences: doc.sentences.slice() });
@@ -627,12 +696,29 @@
       words: sentence.words,
       retext(w, text) {
         let to = sameCase(w.text, text);
+        if (w.full) {
+          const previous = sentence.words[sentence.words.indexOf(w) - 1];
+          if (sticks(previous, text)) {
+            to = SHORT[text];
+            if (!/['’]/.test(w.text) && !NEEDS_APOSTROPHE.has(said(previous) + to.slice(1))) to = to.slice(1);
+            w.full = text;
+          } else {
+            delete w.full;
+            w.before = ' ';
+          }
+        }
         if (w.text.includes('’')) to = to.replace(/'/g, '’');
         if (to !== w.text) { also.push({ from: w.text, to }); w.text = to; }
+      },
+      // The word before a shortened one has changed, so it may have to be written in full: "I'll", but "Tom will".
+      settle(i) {
+        const w = sentence.words[i];
+        if (w && w.full && !sticks(sentence.words[i - 1], w.full)) this.retext(w, w.full);
       },
       insert(i, text, like) {
         const w = Object.assign({}, like, { before: ' ', pre: '', post: '', text });
         delete w.part;
+        delete w.full;
         const after = sentence.words[i];
         if (i === 0 && after) {
           w.before = after.before;
@@ -646,10 +732,12 @@
         }
         sentence.words.splice(i, 0, w);
         also.push({ from: '', to: w.text });
+        this.settle(i + 1);
       },
       remove(i) {
         const [gone] = sentence.words.splice(i, 1);
         also.push({ from: gone.text, to: '' });
+        this.settle(i);
         tidyGap(sentence.words, i, gone);
       },
       done: () => ({ doc: next, also }),
@@ -675,8 +763,8 @@
     if (number === null || before === null || number === before) return;
     const targets = [words.find(w => w.role === 'verb')].concat(words.filter(w => w.role === 'relative verb'));
     for (const w of targets) {
-      if (!w || MODAL.has(lower(w.text))) continue;
-      const { verb, not } = unglue(w.text);
+      if (!w || MODAL.has(said(w))) continue;
+      const { verb, not } = unglue(said(w));
       if (verb === 'will' || verb === "won't") continue;
       const tense = tenseOf(verb, before);
       if (!tense || (tense === 'past' && baseOf(verb) !== 'be')) continue;
@@ -724,16 +812,6 @@
     fixArticle(change, words.indexOf(d));
   }
 
-  // "I'm" swapped for "she" becomes "she's".
-  function carryShortened(old, typed, number) {
-    const tail = lower(old).match(/'(m|re|s|ll|ve|d)$/);
-    if (!tail || /'/.test(typed)) return typed;
-    if (tail[1] === 'm' || tail[1] === 're') return typed + { 1: "'m", 3: "'s", many: "'re" }[number];
-    if (tail[1] === 've') return typed + (number === '3' ? "'s" : "'ve");
-    if (tail[1] === 's') return typed + { 1: "'m", 3: "'s", many: "'re" }[number];
-    return typed + tail[0];
-  }
-
   // Replaces the words from..to (not including to) with typed text. Returns { doc, also }, where 'also' lists what else
   // had to change: [{ from: 'sleeps', to: 'sleep' }]. Empty text takes the words out.
   function replace(doc, at, from, to, text) {
@@ -741,13 +819,14 @@
     const { sentence, words } = change;
     const before = numberOf(sentence);
     const old = words.slice(from, to);
-    const typed = (text.match(/\S+/g) || []).map(makeWord);
+    const typed = splitJoined((text.match(/\S+/g) || []).map(makeWord));
     if (!old.length || (!typed.length && old.length === words.length)) return { doc, also: [] };
 
     if (!typed.length) {
-      for (const w of old) {
+      for (const w of old.slice().reverse()) {
         const i = words.indexOf(w);
         words.splice(i, 1);
+        if (!old.includes(words[i])) change.settle(i);
         tidyGap(words, i, w);
       }
       fixArticle(change, from - 1);
@@ -756,7 +835,9 @@
     }
 
     const first = old[0];
-    const last = old[old.length - 1];
+    let last = old[old.length - 1];
+    // Typing "she's" over the "I" of "I'm" replaces both.
+    if (typed[typed.length - 1].full && !last.full && words[to] && words[to].full) old.push(last = words[to]);
     if (typed.length === 1 && old.length === 1) {
       const w = typed[0];
       const k = lower(w.text);
@@ -765,7 +846,7 @@
       if ('NO'.includes(first.label)) w.label = PRONOUN.has(k.replace(/'.*$/, '')) ? 'O' : 'N';
       // Typing "doze" over "slept" means "dozed".
       const tag = labelAlone(w);
-      if (first.label === 'V' && !AUX.has(k) && !AUX.has(lower(first.text)) && (tag === 'V' || tag === 'N' || tag === 'J')) {
+      if (first.label === 'V' && !AUX.has(k) && !AUX.has(said(first)) && (tag === 'V' || tag === 'N' || tag === 'J')) {
         const form = formOf(lower(first.text));
         if (form !== 'base' && baseOf(k) === k) {
           const fitted = sameCase(w.text, formsOf(k)[form]);
@@ -781,23 +862,22 @@
     const verb = old.some(w => w.role === 'verb');
     const blocks = new Set(old.map(w => w.block));
     for (const w of typed) {
-      w.before = ' ';
+      w.before = w.full ? '' : ' ';
       w.block = blocks.size === 1 ? first.block : typed.length === old.length ? old[typed.indexOf(w)].block : first.block;
       w.role = subject ? 'subject' : verb && w.label === 'V' ? 'verb' : typed.length === 1 ? first.role : null;
     }
-    typed[0].before = first.before;
+    if (first.full && lower(typed[0].text) === first.full) Object.assign(typed[0], { text: first.text, full: first.full });
+    typed[0].before = first.full && !typed[0].full ? ' ' : first.before;
     typed[0].pre = first.pre + typed[0].pre;
     typed[typed.length - 1].post += last.post;
     if (from === 0 && startsCapital(first.text)) typed[0].text = capital(typed[0].text);
     words.splice(from, old.length, ...typed);
 
-    if (typed.length === 1 && old.length === 1 && /'/.test(lower(first.text)) && first.label === 'O')
-      typed[0].text = carryShortened(first.text, typed[0].text, numberOf(sentence) || '3');
-
     const noun = typed.filter(w => w.label === 'N').pop();
     if (noun && old.length === 1) fixDeterminer(change, noun, false);
     fixArticle(change, words.indexOf(typed[0]) - 1);
     agree(change, before);
+    change.settle(words.indexOf(typed[typed.length - 1]) + 1);
     return change.done();
   }
 
@@ -812,6 +892,7 @@
     w.text = sameCase(w.text, many ? pluralOf(k) : singularOf(k));
     fixDeterminer(change, w, true);
     agree(change, before);
+    change.settle(change.words.indexOf(w) + 1);
     return change.done();
   }
 
@@ -823,7 +904,7 @@
     const verbs = words.filter(w => w.role === 'verb');
     const first = verbs[0];
     if (!first || number === null) return null;
-    const k = lower(first.text);
+    const k = said(first);
     if (MODAL.has(k)) return null;
     const next = verbs[1];
     const will = k === 'will' || k === 'wont' || k === "won't";
@@ -831,7 +912,7 @@
     if (will) {
       if (tense === 'future') return change.done();
       if (!next) return null;
-      const base = baseOf(lower(next.text));
+      const base = baseOf(said(next));
       const i = words.indexOf(first);
       const glued = k !== 'will';
       const helper = base === 'be' || (base === 'have' && verbs.length > 2);
@@ -851,7 +932,7 @@
       return change.done();
     }
 
-    const { verb, not } = unglue(first.text);
+    const { verb, not } = unglue(said(first));
     const base = baseOf(verb);
     if (!['s', 'past', 'base'].includes(formOf(verb)) && base !== 'be') return null;
     if (tense !== 'future') {
@@ -902,7 +983,7 @@
     }
     if (w.role === 'verb') {
       const group = s => s.words.filter(x => x.block === 'action' && (x.role === 'verb' || NEGATIVE.has(lower(x.text))))
-        .map(x => x.text).join(' ');
+        .map(inFull).join(' ');
       const now = writeSentence(sentence);
       const options = ['past', 'present', 'future'].map(id => {
         const result = setTense(doc, at, id);

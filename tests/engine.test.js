@@ -70,6 +70,20 @@ test('short present-tense sentences have the right action', () => {
   }
 });
 
+test('joined words are read as the two they stand for', () => {
+  const lists = JSON.parse(fs.readFileSync(path.join(__dirname, 'joined-words.json'), 'utf8'));
+  for (const [text, want] of [...lists.cases, ...lists.fresh]) {
+    const doc = B.read(text);
+    const full = doc.sentences.flatMap(s => s.words).map(w => (w.full ? ' ' : w.before) + w.pre + (w.full || w.text) + w.post).join('');
+    assert.equal(full, want);
+    assert.equal(B.write(doc), text);
+    // So it means the same as the sentence written in full.
+    assert.deepEqual(doc.sentences.map(B.blocksOf), B.read(want).sentences.map(B.blocksOf), text);
+    assert.deepEqual(doc.sentences.map(B.partsOf), B.read(want).sentences.map(B.partsOf), text);
+  }
+  assert.deepEqual(B.blocksOf(B.read("I'm tired.").sentences[0]), { who: 'I', action: 'am', what: 'tired' });
+});
+
 test('a phrase with no action is not given one', () => {
   for (const text of ['The kitchen table', 'the old dog', 'A cup of tea', 'hello there my friend', 'Good morning', 'Tom Smith'])
     assert.equal(B.blocksOf(B.read(text).sentences[0]).action, undefined, text);
@@ -86,7 +100,7 @@ test('words get the right label', () => {
   // The fewest words that may be right, and how many there are.
   for (const [name, list, least, all] of [
     ['cases', marked.cases, 116, 117], ['first', book('sentences.json'), 189, 192], ['second', book('sentences-fresh.json'), 169, 169],
-    ['fresh', marked.fresh, 171, 172], ['alice', book('sentences-alice.json'), 260, 264],
+    ['fresh', marked.fresh, 171, 172], ['alice', book('sentences-alice.json'), 262, 266],
   ]) {
     let count = 0;
     const misses = [];
@@ -135,7 +149,7 @@ test('neighbours with the same label are one run', () => {
 // ---------------------------------------------------------------------------------------------------- changing words
 
 const find = (doc, word) => {
-  const i = doc.sentences[0].words.findIndex(w => w.text === word);
+  const i = doc.sentences[0].words.findIndex(w => (w.full || w.text) === word);
   assert.ok(i >= 0, `"${word}" is not in "${B.write(doc)}"`);
   return i;
 };
@@ -176,8 +190,34 @@ const SWAPS = [
   ['There is a spider in the bath.', 'spider', 'spiders', 'There are some spiders in the bath.'],
   ['The dog can sleep.', 'dog', 'dogs', 'The dogs can sleep.'],
   ['The dog likes the cat.', 'cat', 'cats', 'The dog likes the cats.'],
-  ["I'm cleaning the house.", "I'm", 'she', "She's cleaning the house."],
-  ["I'm cleaning the house.", "I'm", 'they', "They're cleaning the house."],
+  // Joined words stay joined where they can, and are written in full where they can't.
+  ["I'm cleaning the house.", 'I', 'she', "She's cleaning the house."],
+  ["I'm cleaning the house.", 'I', 'they', "They're cleaning the house."],
+  ['I’m tired.', 'I', 'she', 'She’s tired.'],
+  ['im tired', 'i', 'she', 'shes tired'],
+  ['im tired', 'i', 'we', "we're tired"],
+  ["I'm tired.", 'I', 'the dogs', 'The dogs are tired.'],
+  ["I've eaten.", 'I', 'she', "She's eaten."],
+  ["She's eaten.", 'She', 'they', "They've eaten."],
+  ["She's late.", 'She', 'James', 'James is late.'],
+  ["I'll go.", 'I', 'Tom', 'Tom will go.'],
+  ["I'll go.", 'I', 'she', "She'll go."],
+  ["The dog's asleep.", 'dog', 'cat', "The cat's asleep."],
+  ["The dog's asleep.", 'dog', 'dogs', 'The dogs are asleep.'],
+  ["There's a spider in the bath.", 'spider', 'spiders', 'There are some spiders in the bath.'],
+  ["The dog that's barking is mine.", 'dog', 'dogs', 'The dogs that are barking are mine.'],
+  ["I'm tired.", 'am', 'was', 'I was tired.'],
+  ["I'm tired.", 'am tired', 'am cold', "I'm cold."],
+  ["I'm tired.", 'I', "she's", "She's tired."],
+  ["I'm tired.", 'I am', "she's", "She's tired."],
+  ["I'm tired.", 'I', '', 'Am tired.'],
+  ["I'm tired.", 'am', '', 'I tired.'],
+  ["I'm tired, mate.", 'I am', '', 'Tired, mate.'],
+  ["I'm never late.", 'never', '', "I'm late."],
+  ["Let's go.", 'us', 'him', 'Let him go.'],
+  ["I would've gone.", 'would', 'could', "I could've gone."],
+  ["I'd've gone.", 'I', 'Tom', "Tom would've gone."],
+  ["Tom's dog barks.", "Tom's", 'my', 'My dog barks.'],
   // Little words in front.
   ['I saw a dog.', 'dog', 'owl', 'I saw an owl.'],
   ['I saw an owl.', 'owl', 'unicorn', 'I saw a unicorn.'],
@@ -237,6 +277,14 @@ const PICKS = [
   ['The window was broken by the storm.', 'broken', 'future', 'The window will be broken by the storm.'],
   ['I left the house.', 'left', 'present', 'I leave the house.'],
   ['The dog bit me.', 'bit', 'present', 'The dog bites me.'],
+  ["I'm tired.", 'am', 'past', 'I was tired.'],
+  ["I'm tired.", 'am', 'future', "I'll be tired."],
+  ["I'll be tired.", 'will', 'present', "I'm tired."],
+  ["I'll go.", 'will', 'past', 'I went.'],
+  ["She's eaten.", 'has', 'past', "She'd eaten."],
+  ["Tom's late.", 'is', 'future', 'Tom will be late.'],
+  ["I've a dog.", 'have', 'future', 'I will have a dog.'],
+  ["The dog's asleep.", 'dog', 'many', 'The dogs are asleep.'],
 ];
 for (const [text, word, id, want] of PICKS)
   test(`pick: ${text} [${word}: ${id}]`, () => assert.equal(pick(text, word, id), want));
@@ -282,6 +330,18 @@ test('it says what else it changed, and not what you changed yourself', () => {
   assert.deepEqual(option('dog', 'many').result.also, [{ from: 'sleeps', to: 'sleep' }]);
   assert.equal(option('sleeps', 'future').text, 'will sleep');
   assert.deepEqual(option('sleeps', 'future').result.also, []);
+});
+
+test('joined words are offered and counted in full', () => {
+  const offers = (text, word) => {
+    const doc = B.read(text);
+    return B.optionsFor(doc, 0, find(doc, word)).map(o => (o.current ? '*' : '') + o.text);
+  };
+  assert.deepEqual(offers("I'm tired.", 'am'), ['was', '*am', 'will be']);
+  assert.deepEqual(offers("I'll go.", 'go'), ['went', 'go', '*will go']);
+  const doc = B.read("I've a dog.");
+  const later = B.optionsFor(doc, 0, 1).find(o => o.id === 'future').result.doc;
+  assert.deepEqual(B.blocksOf(later.sentences[0]), { who: 'I', action: 'will have', what: 'a dog' });
 });
 
 test('a change leaves the old document alone', () => {

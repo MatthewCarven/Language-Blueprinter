@@ -94,7 +94,7 @@
 
     const wordsIn = (at, from, to) => doc.sentences[at].words.slice(from, to);
     const textOf = (at, from, to) =>
-      wordsIn(at, from, to).map((w, i, all) => (i ? w.pre : '') + w.text + (i < all.length - 1 ? w.post : '')).join(' ');
+      wordsIn(at, from, to).map((w, i, all) => (i ? w.pre : '') + (w.full || w.text) + (i < all.length - 1 ? w.post : '')).join(' ');
 
     function close(focus) {
       const was = open;
@@ -190,8 +190,10 @@
           for (let i = shared.from; i < shared.to; i++) {
             const w = sentence.words[i];
             const on = Boolean(open && open.at === at && open.from === i && open.to === i + 1);
-            const b = button(w.text, 'lb-word' + (w.post ? ' lb-tight' : ''), () => toggle(at, i, i + 1));
-            b.setAttribute('aria-label', w.text);
+            const b = button(w.full || w.text, 'lb-word' + (w.post ? ' lb-tight' : ''), () => toggle(at, i, i + 1));
+            // The "am" in "I'm" is shown in full, with a note of how it's written.
+            if (w.full) b.append(el('small', {}, w.text));
+            b.setAttribute('aria-label', w.full ? `${w.full}, written ${w.text}` : w.text);
             b.setAttribute('aria-expanded', String(on));
             group.append(el('span', {}, w.pre, b, w.post));
           }
