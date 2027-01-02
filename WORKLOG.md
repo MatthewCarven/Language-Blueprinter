@@ -108,3 +108,41 @@ Known limits:
 ### Possible parts to borrow
 - From flowchart editors: blocks holding several elements, with links to individual elements.
 - Project Gutenberg books: a body of sentences to search.
+
+## 2027-01-02: What a block is made of
+
+### Matthew's labels
+Matthew marked up "the quick brown fox jumps over the lazy dog" word by word, and expects other examples to break it:
+
+| Word | Label |
+|---|---|
+| the | object definition / plurality selector: the, many, a number, or the inversion "no" |
+| quick, brown, lazy | object variation |
+| fox, dog | object name and/or definition |
+| jumps | verb or action |
+| over | verb modifier |
+
+This is a second layer, and doesn't replace the blocks. A block says what job something does in the sentence (who, where).
+These labels say what it's made of. The same kind of object can fill any block: "the lazy dog" is inside a where.
+
+### Trying to break it
+Claude sorted the 361 words of the first two test sets by hand, counting pronouns as names and helpers ("can", "was") as
+part of the action. **341 fit the labels as drawn.** The 20 that don't:
+- 9 join two things, and the verb is at most one of them: "the man **with** the red hat", "because" x2, "before you leave",
+  "someone **to** take", "the dog **that**", "the woman **who**", "and", "or"
+- 8 are filler: "lol" x2, "so" x2, "um", "ok", "like", "honestly"
+- 2 are a "there" that stands for nothing ("There is a spider"), and 1 is a question's "where"
+
+Claude wrote those sentences and did the sorting, so real writing will fit less well. *Alice* wasn't sorted.
+
+What the labels need (Claude's suggestions, not confirmed):
+- **Split "verb modifier" in two.** "Quickly", "never" and "up" finish the thought alone (16 words). "Over" needs an object
+  after it (22 words), and the same kind of word can join two objects with no verb between them. Call that one a **link**.
+  It takes in the 9 joining words as well. A link that joins two actions ("because") is also the way into sentences with
+  more than one clause.
+- **A selector can hold an owner**: "my sister", "Tom's dog". 18 of the 78 selectors do. The story checker needs this.
+- **A variation can come after the verb**: "The soup is cold". It still belongs to the soup.
+- **A variation or a modifier can be turned up or down**: "very old", "too late". None of the 56 sentences had one, which is
+  a hole in the test sets.
+
+Found on the way: "no" in "No dogs jump over the fence" is labelled as filler. It should be a selector.

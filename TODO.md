@@ -6,7 +6,7 @@
 - [x] `git init` this folder and make the GitHub repo (2027-01-01)
 - [ ] Choose a licence. The repo is public, and without one nobody else may reuse the code
 - [ ] Confirm or change the "Proposed" list in WORKLOG.md
-- [ ] **Try the page by hand.** Only Claude has used it so far. Sentences that come out wrong are the most useful thing to note
+- [ ] **Try the page by hand** (started 2027-01-02). Sentences that come out wrong are the most useful thing to note
 
 ## To settle before any code
 - [x] Which blocks a plain English sentence has: first draft in `tests/sentences.json`
@@ -21,6 +21,10 @@
 - [x] Measure it: a set of sentences with known right blocks, and how many it gets (`npm test`)
 
 ## After that
+- [ ] Show what each block is made of: selector, variation, name, action, verb modifier (Matthew's labels, 2027-01-02).
+      Claude suggests adding "link" for words like "over" and "with". See WORKLOG.md
+- [ ] "No" in "No dogs jump" is labelled as filler. It should be a selector, but "No, dogs jump" is right as it is
+- [ ] Add test sentences with "very", "too" and "no" in them, and with owners ("Tom's dog")
 - [ ] Teach the rules about sentences with more than one clause: "While she...", "if you...", "..., and Alice looked".
       Check on a new draw from the book (another seed), as the first one has been looked at
 - [ ] "Its" and "their" should follow when who changes
