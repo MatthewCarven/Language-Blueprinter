@@ -58,6 +58,7 @@
     'Can you move the couch on Saturday?',
     'The window was broken by the storm.',
     'like i cant find my keys anywhere',
+    'She doesn’t like cheese.',
     'Tom’s late for Anna’s party.',
     'The woman who lives next door plays the violin.',
     'No dogs jump over Tom’s very old fence.',
@@ -70,7 +71,8 @@
     item.append(button);
     return item;
   }));
-  document.getElementById('key').append(...Blueprinter.PARTS.flatMap(({ name, about }) =>
+  const key = [...Blueprinter.PARTS, { name: 'inverts', about: 'turns the meaning around: no, not, never, nobody' }];
+  document.getElementById('key').append(...key.flatMap(({ name, about }) =>
     [['dt', name], ['dd', about]].map(([tag, textContent]) => Object.assign(document.createElement(tag), { textContent }))));
 </script>
 </body>

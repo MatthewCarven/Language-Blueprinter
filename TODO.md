@@ -26,7 +26,7 @@
 - [x] "No" in "No dogs jump" is a selector, not filler (2027-01-02)
 - [x] Test sentences with "very", "too" and "no" in them, and with owners ("Tom's dog") (2027-01-02)
 - [x] "I'm tired", "It's cold" and "She's late" have an action: joined words are split in two (Matthew's idea, 2027-01-02)
-- [ ] Show the "not" in "don't", "can't" and "isn't", which are still one word
+- [x] Show the "not" in "don't", "can't" and "isn't", and mark the words that turn a meaning around (2027-01-02)
 - [ ] "I'm too tired to cook" is read as if someone tired I
 - [ ] Say who the owner is when a selector holds one: "my sister", "Tom's dog". The story checker needs it
 - [ ] Teach the rules about sentences with more than one clause: "While she...", "if you...", "..., and Alice looked".

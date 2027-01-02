@@ -6,13 +6,13 @@
 // In Node:    const Blueprinter = require('./src/blueprinter.js');
 //
 // A document is { sentences, tail }. A sentence is { words, passive, inverted, existential }. A word is
-//   { before, pre, text, post, label, block, role, part, full }
+//   { before, pre, text, post, label, block, role, part, full, joined }
 //   before  the space in front of it            label  what kind of word it is (see LABELS)
 //   pre     punctuation stuck to its front      block  which block it's in, or null
 //   post    punctuation stuck to its end        role   'subject', 'verb', 'relative verb' or null, for agreement
 //   part    only there if it was set by hand: what the word does inside its block. partsOf() works out the rest.
-//   full    only there if the word is written short and stuck to the one before. "I'm" is two words: "I", and "'m" with
-//           'am' as its full form.
+//   full    only there if the word isn't written in full: 'am' for the "'m" in "I'm", 'will' for the "wo" in "won't"
+//   joined  true if the word is stuck to the one before, like that "'m". "I'm" and "don't" are two words each.
 // Joining before + pre + text + post for every word gives back exactly the text that was typed.
 
 (function (root, make) {
@@ -60,13 +60,15 @@
 
   const FILLER_START = set('um uh er like so ok okay well honestly basically anyway yeah hey oh');
   const FILLER_END = ['and stuff', 'or something', 'and things', 'or whatever', 'lol', 'haha'];
-  const AUX = set(`can could will would shall should may might must do does did is are was were am have has had cant can't
-    wont won't dont don't doesnt doesn't didnt didn't isnt isn't arent aren't wasnt wasn't werent weren't couldnt couldn't
-    wouldnt wouldn't shouldnt shouldn't havent haven't hasnt hasn't hadnt hadn't`);
-  const MODAL = set(`can could would shall should may might must cant can't couldnt couldn't wouldnt wouldn't shouldnt
-    shouldn't mustn't mightn't`);
-  const BE = set("is are was were am be been being isnt isn't arent aren't wasnt wasn't werent weren't");
+  const AUX = set(`can could will would shall should may might must do does did is are was were am have has had`);
+  const MODAL = set('can could would shall should may might must');
+  const BE = set('is are was were am be been being');
+  const TAKES_NOT = set(`is are was were do does did has have had can could will would shall should must might need dare
+    ought`);
+  // "Won't" and "shan't" change the word in front as well.
+  const BEFORE_NOT = { will: 'wo', shall: 'sha' };
   const NEGATIVE = set('not never');
+  const INVERTS = set(`no not never nobody nothing nowhere none neither nor without ain't aint`);
   const RELATIVE = set('who that which');
   const PARTICLE_ALWAYS = set('up out away back');
   const PARTICLE = set('up out away back off down on over in');
@@ -239,11 +241,29 @@
     return !next || next.label !== 'N' || TIME_ALONE.has(said(next)) || OWNED.has(said(next));
   }
 
-  // Cuts words that stand for two: "I'm" into "I" and "'m", "she's" into "she" and "'s". compromise knows when 's is "is",
-  // when it's "has", and when it shows an owner and has to stay. "Don't" isn't cut.
-  function splitJoined(words) {
+  // Cuts the "n't" off "don't", and off "dont". In "shouldn't've" there's one more piece. "Ain't" could be "am not", "is
+  // not" or "are not", so it stays.
+  function splitNot(w) {
+    const [, start, not, have] = w.text.match(/^(.+?)(n['’]?t|(?<=can)not)(['’]ve)?$/i) || [];
+    if (!start) return [w];
+    const k = lower(start);
+    const verb = Object.keys(BEFORE_NOT).find(v => BEFORE_NOT[v] === k) || (k === 'ca' ? 'can' : k);
+    if (!TAKES_NOT.has(verb)) return [w];
+    const at = k === 'ca' ? 3 : start.length; // "can" keeps its n
+    const pieces = [{ text: w.text.slice(0, at) }, { text: w.text.slice(at, start.length + not.length), full: 'not', joined: true }];
+    if (BEFORE_NOT[verb]) pieces[0].full = sameCase(w.text, verb);
+    if (have) pieces.push({ text: have, full: 'have', joined: true });
+    return pieces.map((p, n) => Object.assign({ before: n ? '' : w.before, pre: n ? '' : w.pre, text: '',
+      post: n < pieces.length - 1 ? '' : w.post }, p));
+  }
+
+  // Cuts words that stand for two: "I'm" into "I" and "'m", "she's" into "she" and "'s", "don't" into "do" and "n't".
+  // compromise knows when 's is "is", when it's "has", and when it shows an owner and has to stay.
+  function splitJoined(typed) {
+    const words = typed.flatMap(splitNot);
     const spelled = words.map((w, i) => {
       const k = lower(w.text);
+      if (w.full) return w.full;
       return k === 'its' && itsIsJoined(words, i) ? "it's" : NO_APOSTROPHE.get(k) || plain(w.text);
     });
     if (!spelled.some(s => s.includes("'"))) return words;
@@ -267,7 +287,7 @@
       return pieces.map((piece, n) => {
         const text = w.text.slice(from, from += piece.length);
         return Object.assign({ before: n ? '' : w.before, pre: n ? '' : w.pre, text, post: n < pieces.length - 1 ? '' : w.post },
-          n ? { full: ends[n - 1] } : {});
+          n ? { full: ends[n - 1], joined: true } : {});
       });
     });
   }
@@ -276,8 +296,7 @@
   // matched up by their letters. If that ever fails, each word is labelled by itself.
   function label(words) {
     const lettered = text => termsOf(text).filter(t => bare(t.text) !== '');
-    // It doesn't know "doesnt" or "havent", so it's shown the apostrophe. The typed spelling is kept.
-    const shown = w => w.full || plain(AUX.has(lower(w.text)) ? w.text.replace(/nt$/i, "n't") : w.text);
+    const shown = w => w.full || plain(w.text);
     const parts = lettered(plain(words.map(w => w.pre + shown(w) + w.post).join(' ')));
     let at = 0;
     let lost = false;
@@ -361,12 +380,13 @@
     // "Where did you..."
     if (ws.length > 1 && WH[ws[0].k] && AUX.has(ws[1].k)) { add(WH[ws[0].k], [ws[0]]); i = 1; }
 
-    if (i < ws.length && AUX.has(ws[i].k) && is(i + 1, 'DNOJ')) {
-      // A question with the helper first: "Can you move..."
+    const asked = i + 1 < ws.length && ws[i + 1].k === 'not' ? i + 2 : i + 1;
+    if (i < ws.length && AUX.has(ws[i].k) && is(asked, 'DNOJ')) {
+      // A question with the helper first: "Can you move...", "Don't you like..."
       inverted = true;
-      action.push(ws[i]);
-      const end = phraseEnd(i + 1);
-      subject = ws.slice(i + 1, end);
+      action.push(...ws.slice(i, asked));
+      const end = phraseEnd(asked);
+      subject = ws.slice(asked, end);
       i = end;
     } else {
       // "After dinner, ..." and "Yesterday ..."
@@ -385,9 +405,10 @@
           while (i < ws.length && ws[i].l !== 'V') i++;
           // In "the dog that bites me", bites goes with dog. In "the dog that I like", like doesn't.
           if (is(i, 'V') && ws.slice(pronoun + 1, i).every(x => x.l === 'R')) ws[i].w.role = 'relative verb';
-          // In "the dog that is barking is mine", the second "is" belongs to the dog again.
-          const start = i;
-          while (is(i, 'V') && !(i > start && AUX.has(ws[i].k) && !AUX.has(ws[i - 1].k))) i++;
+          // In "the dog that is barking is mine", the second "is" belongs to the dog again. In "that doesn't bite", the
+          // "not" belongs with the rest.
+          for (let main = false; is(i, 'V') ? !(main && AUX.has(ws[i].k)) : is(i, 'R') && AUX.has(ws[i - 1].k) && is(i + 1, 'V'); i++)
+            if (is(i, 'V') && !AUX.has(ws[i].k)) main = true;
         } else i++;
       }
       subject = ws.slice(from, i);
@@ -542,6 +563,13 @@
   const writeSentence = s => s.words.map(writeWord).join('');
   const write = doc => doc.sentences.map(writeSentence).join('') + doc.tail;
 
+  // Some words as they'd be written by themselves: "don't like", but "am tired" for the end of "I'm tired", and "will" for
+  // the start of "won't".
+  const phrase = words => words.map((w, i) => {
+    const whole = w.joined ? i === 0 : !(words[i + 1] && words[i + 1].joined);
+    return (i ? (w.joined ? '' : ' ') + w.pre : '') + (whole ? inFull(w) : w.text) + (i < words.length - 1 ? w.post : '');
+  }).join('');
+
   // The sentence's blocks as plain text, in full words: { who: 'The old dog', action: 'slept', ... }
   function blocksOf(sentence) {
     const blocks = {};
@@ -557,6 +585,10 @@
     for (let i = words.length - 1; i >= 0; i--) parts[i] = words[i].part || partOf(words, i, parts[i + 1]);
     return parts;
   }
+
+  // Which words turn a meaning around, one true or false per word: "no dogs", "I don't like it", "nobody came". The "no" in
+  // "No, dogs jump" is only filler.
+  const invertsOf = sentence => partsOf(sentence).map((part, i) => part !== 'filler' && INVERTS.has(said(sentence.words[i])));
 
   function partOf(words, i, nextPart) {
     const w = words[i];
@@ -601,18 +633,27 @@
     }
   }
 
-  const runs = (list, key) => list.reduce((all, value, i) => {
-    const last = all[all.length - 1];
-    if (last && last[key] === value) last.to = i + 1;
-    else all.push({ [key]: value, from: i, to: i + 1 });
-    return all;
+  // Neighbouring words that share a block, in sentence order: [{ block, from, to }], 'to' not included.
+  const runsOf = sentence => sentence.words.reduce((runs, { block }, i) => {
+    const last = runs[runs.length - 1];
+    if (last && last.block === block) last.to = i + 1;
+    else runs.push({ block, from: i, to: i + 1 });
+    return runs;
   }, []);
 
-  // Neighbouring words that share a block, in sentence order: [{ block, from, to }], 'to' not included.
-  const runsOf = sentence => runs(sentence.words.map(w => w.block), 'block');
-  // The same for parts, from one word to another: "quick brown" is one run of variations.
-  const partRunsOf = (sentence, from, to) => runs(partsOf(sentence).slice(from, to), 'part')
-    .map(r => ({ part: r.part, from: r.from + from, to: r.to + from }));
+  // The same for parts, from one word to another: "quick brown" is one run of variations. A word that inverts is always a
+  // run of its own.
+  function partRunsOf(sentence, from, to) {
+    const parts = partsOf(sentence);
+    const inverts = invertsOf(sentence);
+    const runs = [];
+    for (let i = from; i < to; i++) {
+      const last = runs[runs.length - 1];
+      if (last && last.part === parts[i] && !last.inverts && !inverts[i]) last.to = i + 1;
+      else runs.push({ part: parts[i], inverts: inverts[i], from: i, to: i + 1 });
+    }
+    return runs;
+  }
 
   // ------------------------------------------------------------------------------------------------------ changing
 
@@ -648,14 +689,6 @@
     present: { 1: 'am', 3: 'is', many: 'are' },
     past: { 1: 'was', 3: 'was', many: 'were' },
   };
-
-  // Splits "doesn't" into { verb: 'does', not: "n't" }.
-  function unglue(word) {
-    const k = lower(word);
-    if (/n't$/.test(k) && k !== "won't" && k !== "can't") return { verb: k.slice(0, -3), not: "n't" };
-    if (/^(is|are|was|were|do|does|did|has|have|had)nt$/.test(k)) return { verb: k.slice(0, -2), not: 'nt' };
-    return { verb: k, not: '' };
-  }
 
   // The first verb of the group, in a given tense, agreeing with the subject.
   function finite(base, tense, number) {
@@ -695,30 +728,46 @@
       sentence, also,
       words: sentence.words,
       retext(w, text) {
+        const i = sentence.words.indexOf(w);
+        const from = w.text;
         let to = sameCase(w.text, text);
-        if (w.full) {
-          const previous = sentence.words[sentence.words.indexOf(w) - 1];
-          if (sticks(previous, text)) {
-            to = SHORT[text];
-            if (!/['’]/.test(w.text) && !NEEDS_APOSTROPHE.has(said(previous) + to.slice(1))) to = to.slice(1);
-            w.full = text;
-          } else {
-            delete w.full;
-            w.before = ' ';
-          }
+        if (w.joined && sticks(sentence.words[i - 1], text)) {
+          to = SHORT[text];
+          if (!/['’]/.test(w.text) && !NEEDS_APOSTROPHE.has(said(sentence.words[i - 1]) + to.slice(1))) to = to.slice(1);
+          if (w.text.includes('’')) to = to.replace(/'/g, '’');
+          w.full = text;
+        } else {
+          if (w.joined) w.before = ' ';
+          delete w.full;
+          delete w.joined;
         }
-        if (w.text.includes('’')) to = to.replace(/'/g, '’');
-        if (to !== w.text) { also.push({ from: w.text, to }); w.text = to; }
+        if (to !== from) also.push({ from, to });
+        w.text = to;
+        this.settle(i + 1);
       },
-      // The word before a shortened one has changed, so it may have to be written in full: "I'll", but "Tom will".
+      // Mends the join between two words after one of them has changed. What can't be stuck on any more is written in full:
+      // "I'll" but "Tom will", "isn't" but "am not".
       settle(i) {
+        const previous = sentence.words[i - 1];
         const w = sentence.words[i];
-        if (w && w.full && !sticks(sentence.words[i - 1], w.full)) this.retext(w, w.full);
+        const not = Boolean(w && w.joined && w.full === 'not');
+        const verb = previous && !previous.joined && !previous.post ? said(previous) : '';
+        if (not && (lower(w.text) === 'not' ? verb === 'can' : TAKES_NOT.has(verb))) {
+          const full = inFull(previous);
+          if (BEFORE_NOT[verb]) Object.assign(previous, { full, text: sameCase(full, BEFORE_NOT[verb]) });
+          if (lower(w.text) === 'not') return;
+          const mark = (w.text.match(/['’]/) || [''])[0];
+          w.text = (verb === 'can' ? '' : 'n') + mark + 't';
+          return;
+        }
+        if (previous && previous.full && !previous.joined) { previous.text = previous.full; delete previous.full; }
+        if (w && w.joined && !sticks(previous, w.full)) this.retext(w, w.full);
       },
       insert(i, text, like) {
         const w = Object.assign({}, like, { before: ' ', pre: '', post: '', text });
         delete w.part;
         delete w.full;
+        delete w.joined;
         const after = sentence.words[i];
         if (i === 0 && after) {
           w.before = after.before;
@@ -764,15 +813,11 @@
     const targets = [words.find(w => w.role === 'verb')].concat(words.filter(w => w.role === 'relative verb'));
     for (const w of targets) {
       if (!w || MODAL.has(said(w))) continue;
-      const { verb, not } = unglue(said(w));
-      if (verb === 'will' || verb === "won't") continue;
+      const verb = said(w);
+      if (verb === 'will') continue;
       const tense = tenseOf(verb, before);
       if (!tense || (tense === 'past' && baseOf(verb) !== 'be')) continue;
-      const form = finite(baseOf(verb), tense, number);
-      if (form === 'am' && not) {
-        change.retext(w, 'am');
-        change.insert(words.indexOf(w) + 1, 'not', Object.assign({}, w, { label: 'R', role: null }));
-      } else change.retext(w, form + not);
+      change.retext(w, finite(baseOf(verb), tense, number));
     }
   }
 
@@ -837,7 +882,7 @@
     const first = old[0];
     let last = old[old.length - 1];
     // Typing "she's" over the "I" of "I'm" replaces both.
-    if (typed[typed.length - 1].full && !last.full && words[to] && words[to].full) old.push(last = words[to]);
+    if (typed[typed.length - 1].joined && !last.joined && words[to] && words[to].joined) old.push(last = words[to]);
     if (typed.length === 1 && old.length === 1) {
       const w = typed[0];
       const k = lower(w.text);
@@ -862,12 +907,12 @@
     const verb = old.some(w => w.role === 'verb');
     const blocks = new Set(old.map(w => w.block));
     for (const w of typed) {
-      w.before = w.full ? '' : ' ';
+      w.before = w.joined ? '' : ' ';
       w.block = blocks.size === 1 ? first.block : typed.length === old.length ? old[typed.indexOf(w)].block : first.block;
       w.role = subject ? 'subject' : verb && w.label === 'V' ? 'verb' : typed.length === 1 ? first.role : null;
     }
-    if (first.full && lower(typed[0].text) === first.full) Object.assign(typed[0], { text: first.text, full: first.full });
-    typed[0].before = first.full && !typed[0].full ? ' ' : first.before;
+    if (first.joined && lower(typed[0].text) === first.full) Object.assign(typed[0], { text: first.text, full: first.full, joined: true });
+    typed[0].before = first.joined && !typed[0].joined ? ' ' : first.before;
     typed[0].pre = first.pre + typed[0].pre;
     typed[typed.length - 1].post += last.post;
     if (from === 0 && startsCapital(first.text)) typed[0].text = capital(typed[0].text);
@@ -907,24 +952,21 @@
     const k = said(first);
     if (MODAL.has(k)) return null;
     const next = verbs[1];
-    const will = k === 'will' || k === 'wont' || k === "won't";
+    const not = said(words[words.indexOf(first) + 1] || { text: '' }) === 'not';
 
-    if (will) {
+    if (k === 'will') {
       if (tense === 'future') return change.done();
       if (!next) return null;
       const base = baseOf(said(next));
       const i = words.indexOf(first);
-      const glued = k !== 'will';
       const helper = base === 'be' || (base === 'have' && verbs.length > 2);
-      const not = glued ? (k === 'wont' ? 'nt' : "n't") : '';
       if (helper) {
         // "won't be" to "isn't", "will never have" to "has never". In a question the two are apart: "Will it be".
         if (sentence.inverted) return null;
-        if (glued && finite(base, tense, number) === 'am') return null;
-        change.retext(first, finite(base, tense, number) + not);
+        change.retext(first, finite(base, tense, number));
         change.remove(words.indexOf(next));
-      } else if (glued || sentence.inverted || (words[i + 1] && lower(words[i + 1].text) === 'not')) {
-        change.retext(first, finite('do', tense, number) + not);
+      } else if (not || sentence.inverted) {
+        change.retext(first, finite('do', tense, number));
       } else {
         change.retext(next, finite(base, tense, number));
         change.remove(i);
@@ -932,24 +974,18 @@
       return change.done();
     }
 
-    const { verb, not } = unglue(said(first));
-    const base = baseOf(verb);
-    if (!['s', 'past', 'base'].includes(formOf(verb)) && base !== 'be') return null;
+    const base = baseOf(k);
+    if (!['s', 'past', 'base'].includes(formOf(k)) && base !== 'be') return null;
     if (tense !== 'future') {
-      const form = finite(base, tense, number);
-      if (form === 'am' && not) {
-        change.retext(first, 'am');
-        change.insert(words.indexOf(first) + 1, 'not', Object.assign({}, first, { label: 'R', role: null }));
-      } else change.retext(first, form + not);
+      change.retext(first, finite(base, tense, number));
       return change.done();
     }
 
-    const willNot = not === '' ? 'will' : not === 'nt' ? 'wont' : "won't";
     if (base === 'do' && next) {
-      change.retext(first, willNot);
+      change.retext(first, 'will');
     } else if (base === 'be' || (base === 'have' && next)) {
       if (sentence.inverted) return null;
-      change.retext(first, willNot);
+      change.retext(first, 'will');
       let i = words.indexOf(first) + 1;
       while (words[i] && words[i].label === 'R' && words[i].block === 'action') i++;
       change.insert(i, base, first);
@@ -982,8 +1018,7 @@
       }));
     }
     if (w.role === 'verb') {
-      const group = s => s.words.filter(x => x.block === 'action' && (x.role === 'verb' || NEGATIVE.has(lower(x.text))))
-        .map(inFull).join(' ');
+      const group = s => phrase(s.words.filter(x => x.block === 'action' && (x.role === 'verb' || NEGATIVE.has(said(x)))));
       const now = writeSentence(sentence);
       const options = ['past', 'present', 'future'].map(id => {
         const result = setTense(doc, at, id);
@@ -1033,5 +1068,5 @@
   }
 
   return { BLOCKS, PARTS, LABELS, verbForms: word => Object.assign({}, formsOf(baseOf(lower(word)))), read, write, writeSentence,
-    blocksOf, runsOf, partsOf, partRunsOf, replace, optionsFor, setBlock, setPart };
+    phrase, blocksOf, runsOf, partsOf, partRunsOf, invertsOf, replace, optionsFor, setBlock, setPart };
 });

@@ -93,8 +93,7 @@
     }
 
     const wordsIn = (at, from, to) => doc.sentences[at].words.slice(from, to);
-    const textOf = (at, from, to) =>
-      wordsIn(at, from, to).map((w, i, all) => (i ? w.pre : '') + (w.full || w.text) + (i < all.length - 1 ? w.post : '')).join(' ');
+    const textOf = (at, from, to) => B.phrase(wordsIn(at, from, to));
 
     function close(focus) {
       const was = open;
@@ -198,7 +197,8 @@
             group.append(el('span', {}, w.pre, b, w.post));
           }
           words.append(el('div', { className: 'lb-part', title: `${part.name}: ${part.about}` }, group,
-            el('div', { className: 'lb-part-name' }, part.name)));
+            el('div', { className: 'lb-part-name' }, part.name),
+            shared.inverts ? el('div', { className: 'lb-inverts', title: 'Turns the meaning around' }, 'inverts') : null));
         }
         const block = el('div', { className: 'lb-block lb-tint' + (whole ? ' lb-open' : '') }, name, words);
         block.dataset.block = run.block || 'none';

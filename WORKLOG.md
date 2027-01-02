@@ -193,3 +193,20 @@ Still wrong:
 - "Don't", "can't" and "isn't" stay one word, labelled Action. They have an action, so the blocks work, but the "not" is hidden.
 - "What's it mean?" is read as "what is it mean". "Ill" and "id" without an apostrophe aren't split, as they're words too.
 - "I'm too tired to cook" takes "tired" as something done to I. So does "I am too tired to cook".
+
+### "Not", and words that invert
+Matthew: "don't" is a reverse action, and "not" inverts the term. That's the same inversion as the "no" in the first drawing:
+"no" turns an object around and "not" turns an action around.
+
+- "Don't", "can't", "won't" and the like are now two words, as "I'm" already was: "do" and "not". "Cannot" and "dont" too.
+- Words that turn a meaning around carry an **inverts** mark as well as their label: no, not, never, nobody, nothing, nowhere,
+  none, neither, nor, without. `invertsOf` gives it for each word, so a search can tell "I like cheese" from "I don't like
+  cheese". The "No" in "No, dogs jump" is filler and has no mark.
+- The mark is on the word, not the whole block, because a block can hold a clause of its own: in "I think it isn't broken",
+  it's "broken" that's turned around, and not the thinking.
+- Changing a word keeps the join right: "won't" to "can't" to "couldn't". With "I", "isn't" becomes "am not".
+- 18 more sentences used while writing the rules, and 22 that weren't, all split correctly. The new code was broken on purpose
+  in 29 places. Three turned out to be code that did nothing, now removed, and one needed a test. The tests now notice all 26.
+
+Still wrong: "ain't" stays one word, because it can be "am not", "is not" or "are not". It does carry the mark. In "Not every dog
+barks", "not" is marked but called a verb modifier, though it belongs to "every".

@@ -8,7 +8,9 @@ const path = require('node:path');
 const B = require('../src/blueprinter.js');
 
 const load = name => JSON.parse(fs.readFileSync(path.join(__dirname, name), 'utf8')).sentences;
-const key = s => s.toLowerCase().replace(/[^a-z0-9' ]/g, '').split(' ').filter(Boolean).sort().join(' ');
+// The blocks we want back were written with "didn't". They come back as "did not".
+const key = s => s.toLowerCase().replace(/[^a-z0-9' ]/g, '').replace(/(did|have|ca|do|could)(n't|nt)\b/g, (_, verb) =>
+  `${verb === 'ca' ? 'can' : verb} not`).split(' ').filter(Boolean).sort().join(' ');
 
 // ---------------------------------------------------------------------------------------------------- nothing is lost
 
@@ -74,14 +76,20 @@ test('joined words are read as the two they stand for', () => {
   const lists = JSON.parse(fs.readFileSync(path.join(__dirname, 'joined-words.json'), 'utf8'));
   for (const [text, want] of [...lists.cases, ...lists.fresh]) {
     const doc = B.read(text);
-    const full = doc.sentences.flatMap(s => s.words).map(w => (w.full ? ' ' : w.before) + w.pre + (w.full || w.text) + w.post).join('');
+    const full = doc.sentences.flatMap(s => s.words).map(w => (w.joined ? ' ' : w.before) + w.pre + (w.full || w.text) + w.post).join('');
     assert.equal(full, want);
     assert.equal(B.write(doc), text);
     // So it means the same as the sentence written in full.
     assert.deepEqual(doc.sentences.map(B.blocksOf), B.read(want).sentences.map(B.blocksOf), text);
     assert.deepEqual(doc.sentences.map(B.partsOf), B.read(want).sentences.map(B.partsOf), text);
   }
-  assert.deepEqual(B.blocksOf(B.read("I'm tired.").sentences[0]), { who: 'I', action: 'am', what: 'tired' });
+  for (const [text, want] of [
+    ["I'm tired.", { who: 'I', action: 'am', what: 'tired' }],
+    ["Didn't he go?", { who: 'he', action: 'Did not go' }],
+    ["Don't touch the oven.", { action: 'Do not touch', what: 'the oven' }],
+    ["The dog that doesn't bite is mine.", { who: 'The dog that does not bite', action: 'is', what: 'mine' }],
+    ["The dog that hasn't been barking is mine.", { who: 'The dog that has not been barking', action: 'is', what: 'mine' }],
+  ]) assert.deepEqual(B.blocksOf(B.read(text).sentences[0]), want, text);
 });
 
 test('a phrase with no action is not given one', () => {
@@ -99,8 +107,8 @@ test('words get the right label', () => {
   const book = name => load(name).map(s => [s.text, marked[name][s.id]]);
   // The fewest words that may be right, and how many there are.
   for (const [name, list, least, all] of [
-    ['cases', marked.cases, 116, 117], ['first', book('sentences.json'), 189, 192], ['second', book('sentences-fresh.json'), 169, 169],
-    ['fresh', marked.fresh, 171, 172], ['alice', book('sentences-alice.json'), 262, 266],
+    ['cases', marked.cases, 116, 117], ['first', book('sentences.json'), 191, 194], ['second', book('sentences-fresh.json'), 171, 171],
+    ['fresh', marked.fresh, 171, 172], ['alice', book('sentences-alice.json'), 263, 267],
   ]) {
     let count = 0;
     const misses = [];
@@ -143,8 +151,36 @@ test('"no" counts things, so it stays in their block', () => {
 
 test('neighbours with the same label are one run', () => {
   const [s] = B.read('The quick brown fox jumps.').sentences;
-  assert.deepEqual(B.partRunsOf(s, 1, 4), [{ part: 'variation', from: 1, to: 3 }, { part: 'name', from: 3, to: 4 }]);
+  assert.deepEqual(B.partRunsOf(s, 1, 4), [{ part: 'variation', inverts: false, from: 1, to: 3 },
+    { part: 'name', inverts: false, from: 3, to: 4 }]);
+  // "Never" and "really" are both verb modifiers, but only one of them turns the meaning around.
+  const [never] = B.read('He never really slept.').sentences;
+  assert.deepEqual(B.partRunsOf(never, 1, 3).map(r => [r.part, r.inverts]), [['modifier', true], ['modifier', false]]);
 });
+
+const INVERTS = [
+  ['I like cheese.', ''],
+  ["I don't like cheese.", 'not'],
+  ['i dont like cheese', 'not'],
+  ["He can't go.", 'not'],
+  ['He is not late.', 'not'],
+  ['He ain’t late.', 'ain’t'],
+  ['No dogs jump over the fence.', 'No'],
+  ['No, dogs jump over the fence.', ''],
+  ['No, no dogs jump.', 'no'],
+  ['He never sleeps.', 'never'],
+  ['He no longer sleeps.', 'no'],
+  ['Nobody came.', 'Nobody'],
+  ['I saw nothing.', 'nothing'],
+  ['He ate without a spoon.', 'without'],
+  ["Nobody didn't come.", 'Nobody not'],
+];
+for (const [text, want] of INVERTS)
+  test(`inverts: ${text} [${want || 'nothing'}]`, () => {
+    const [s] = B.read(text).sentences;
+    const inverts = B.invertsOf(s);
+    assert.equal(s.words.filter((w, i) => inverts[i]).map(w => w.full || w.text).join(' '), want);
+  });
 
 // ---------------------------------------------------------------------------------------------------- changing words
 
@@ -215,6 +251,24 @@ const SWAPS = [
   ["I'm tired, mate.", 'I am', '', 'Tired, mate.'],
   ["I'm never late.", 'never', '', "I'm late."],
   ["Let's go.", 'us', 'him', 'Let him go.'],
+  ["I won't go.", 'I', 'Tom', "Tom won't go."],
+  ["I don't like cheese.", 'I', 'She', "She doesn't like cheese."],
+  ["I don't like cheese.", 'like', 'eat', "I don't eat cheese."],
+  ["I don't like cheese.", 'do not like', "don't eat", "I don't eat cheese."],
+  ["He won't go.", 'will', 'can', "He can't go."],
+  ["He can't go.", 'can', 'could', "He couldn't go."],
+  ["He can't go.", 'can', 'will', "He won't go."],
+  ["Can't he go?", 'Can', 'will', "Won't he go?"],
+  ['He won’t go.', 'will', 'can', 'He can’t go.'],
+  ['he wont go', 'will', 'does', 'he doesnt go'],
+  ['he cant go', 'can', 'could', 'he couldnt go'],
+  ["He won't go.", 'not', '', 'He will go.'],
+  ["Won't he go?", 'not', '', 'Will he go?'],
+  ['I cannot go.', 'I', 'They', 'They cannot go.'],
+  ['I cannot go.', 'can', 'could', 'I could not go.'],
+  ["He isn't here.", 'is', "wasn't", "He wasn't here."],
+  ["He shouldn't've gone.", 'should', 'would', "He wouldn't've gone."],
+  ["The dog that doesn't bite is mine.", 'dog', 'dogs', "The dogs that don't bite are mine."],
   ["I would've gone.", 'would', 'could', "I could've gone."],
   ["I'd've gone.", 'I', 'Tom', "Tom would've gone."],
   ["Tom's dog barks.", "Tom's", 'my', 'My dog barks.'],
@@ -262,11 +316,11 @@ const PICKS = [
   ['The soup is cold.', 'is', 'past', 'The soup was cold.'],
   ['The soup is cold.', 'is', 'future', 'The soup will be cold.'],
   ['The soup will be cold.', 'be', 'present', 'The soup is cold.'],
-  ["The soup isn't cold.", "isn't", 'future', "The soup won't be cold."],
-  ["The soup won't be cold.", "won't", 'past', "The soup wasn't cold."],
-  ["The cat didn't drink its milk.", "didn't", 'present', "The cat doesn't drink its milk."],
+  ["The soup isn't cold.", 'is', 'future', "The soup won't be cold."],
+  ["The soup won't be cold.", 'will', 'past', "The soup wasn't cold."],
+  ["The cat didn't drink its milk.", 'did', 'present', "The cat doesn't drink its milk."],
   ["The cat didn't drink its milk.", 'drink', 'future', "The cat won't drink its milk."],
-  ["The cat won't drink its milk.", "won't", 'past', "The cat didn't drink its milk."],
+  ["The cat won't drink its milk.", 'will', 'past', "The cat didn't drink its milk."],
   ['He has never eaten sushi.', 'has', 'past', 'He had never eaten sushi.'],
   ['He has never eaten sushi.', 'eaten', 'future', 'He will never have eaten sushi.'],
   ['He will never have eaten sushi.', 'will', 'present', 'He has never eaten sushi.'],
@@ -278,6 +332,14 @@ const PICKS = [
   ['I left the house.', 'left', 'present', 'I leave the house.'],
   ['The dog bit me.', 'bit', 'present', 'The dog bites me.'],
   ["I'm tired.", 'am', 'past', 'I was tired.'],
+  ["I won't be late.", 'will', 'present', 'I am not late.'],
+  ["I don't like it.", 'do', 'past', "I didn't like it."],
+  ["I don't like it.", 'like', 'future', "I won't like it."],
+  ['I do not like it.', 'like', 'future', 'I will not like it.'],
+  ["He isn't sleeping.", 'sleeping', 'past', "He wasn't sleeping."],
+  ["Doesn't he sleep?", 'Does', 'future', "Won't he sleep?"],
+  ["Won't he sleep?", 'Will', 'past', "Didn't he sleep?"],
+  ['he doesnt sleep', 'does', 'future', 'he wont sleep'],
   ["I'm tired.", 'am', 'future', "I'll be tired."],
   ["I'll be tired.", 'will', 'present', "I'm tired."],
   ["I'll go.", 'will', 'past', 'I went.'],
@@ -339,6 +401,12 @@ test('joined words are offered and counted in full', () => {
   };
   assert.deepEqual(offers("I'm tired.", 'am'), ['was', '*am', 'will be']);
   assert.deepEqual(offers("I'll go.", 'go'), ['went', 'go', '*will go']);
+  assert.deepEqual(offers("I don't go.", 'go'), ["didn't go", "*don't go", "won't go"]);
+  const part = (text, from, to) => B.phrase(B.read(text).sentences[0].words.slice(from, to));
+  assert.equal(part("I won't go.", 1, 2), 'will');
+  assert.equal(part("I won't go.", 1, 4), "won't go");
+  assert.equal(part("I won't go.", 2, 4), 'not go');
+  assert.equal(part("I'm tired, mate.", 1, 4), 'am tired, mate');
   const doc = B.read("I've a dog.");
   const later = B.optionsFor(doc, 0, 1).find(o => o.id === 'future').result.doc;
   assert.deepEqual(B.blocksOf(later.sentences[0]), { who: 'I', action: 'will have', what: 'a dog' });

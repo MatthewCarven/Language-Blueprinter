@@ -64,6 +64,11 @@
 }
 .lb-word { border: 0; background: none; border-radius: 4px; padding: .1rem .2rem; margin: 0 -.2rem; max-width: calc(100% + .4rem); overflow-wrap: anywhere; }
 .lb-tight { padding-right: 0; margin-right: 0; }
+/* On words like "not" and "no". */
+.lb-inverts {
+  align-self: start; margin-top: .25rem; padding: 0 .35rem; border: 1px solid var(--quiet); border-radius: 3px;
+  font-size: .78rem; line-height: 1.35; font-weight: 600;
+}
 .lb-word small { margin-left: .3rem; font-size: .7em; opacity: .75; }
 .lb-word:hover { background: light-dark(oklch(.94 calc(var(--c) * .5) var(--h)), oklch(.32 calc(var(--c) * .7) var(--h))); }
 .lb button.lb-word[aria-expanded=true] { background: var(--accent); color: var(--on-accent); }
