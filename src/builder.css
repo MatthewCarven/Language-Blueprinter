@@ -38,15 +38,24 @@
 .lb-tint[data-block=when] { --h: 85; }
 .lb-tint[data-block=how] { --h: 350; }
 .lb-tint[data-block=why] { --h: 120; }
-.lb-tint[data-block=aside], .lb-tint[data-block=none] { --c: .008; }
+.lb-tint[data-block=if] { --h: 60; }
+.lb-tint[data-block=aside], .lb-tint[data-block=none], .lb-tint[data-block=link] { --c: .008; }
 
 .lb-sentence + .lb-sentence { margin-top: 1.2rem; padding-top: 1.2rem; border-top: 1px dashed var(--line); }
-.lb-blocks { display: flex; flex-wrap: wrap; gap: .6rem; }
+.lb-blocks { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .6rem; }
+.lb-blocks + .lb-blocks { margin-top: .8rem; }
 .lb-block {
   max-width: 100%; border-radius: 6px; overflow: hidden; background: var(--paper);
   border: 1.5px solid light-dark(oklch(.72 var(--c) var(--h)), oklch(.5 var(--c) var(--h)));
 }
 .lb-block[data-block=none] { border-style: dashed; }
+/* Who an action has in common with the one before. */
+.lb-shared { border-style: dashed; }
+.lb-shared > .lb-words { font-size: 1.25rem; color: var(--quiet); padding-top: .45rem; }
+.lb-shared > .lb-name { font-weight: inherit; }
+.lb-shared > .lb-name:hover { text-decoration: none; }
+/* An action inside a block of another one: "because it's raining". */
+.lb-nest > .lb-blocks { padding: .6rem .65rem .65rem; }
 .lb-name {
   display: block; width: 100%; text-align: left; border: 0; padding: .2rem .65rem; font-size: .85rem; font-weight: 600;
   background: light-dark(oklch(.94 calc(var(--c) * .5) var(--h)), oklch(.32 calc(var(--c) * .7) var(--h)));

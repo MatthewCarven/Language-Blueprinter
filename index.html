@@ -34,8 +34,7 @@
 <main>
   <h1>Language Blueprinter</h1>
   <p class="intro">Type a sentence and see what each part is doing. Click a word to change it, or click a block’s name to
-    change the whole block. It works best on short sentences with one action, and you can fix any block or label it gets
-    wrong.</p>
+    change the whole block. Each action gets its own blocks, and you can fix any block or label it gets wrong.</p>
   <div id="builder"></div>
   <section class="examples">
     <h2>Try one of these</h2>
@@ -62,6 +61,8 @@
     'Tom’s late for Anna’s party.',
     'The woman who lives next door plays the violin.',
     'No dogs jump over Tom’s very old fence.',
+    'I’m tired and it’s cold.',
+    'She’s late because it’s raining.',
     'Time flies like an arrow.',
   ];
   document.getElementById('examples').append(...examples.map(text => {

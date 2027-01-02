@@ -1,6 +1,7 @@
 # TODO: Language Blueprinter
 
 ## Needs Matthew
+- [ ] Are **If** and **Link** good names for the two new blocks?
 - [x] JavaScript or Python? -> JavaScript (2027-01-01)
 - [x] A name -> Language Blueprinter (2027-01-01)
 - [x] `git init` this folder and make the GitHub repo (2027-01-01)
@@ -29,8 +30,9 @@
 - [x] Show the "not" in "don't", "can't" and "isn't", and mark the words that turn a meaning around (2027-01-02)
 - [ ] "I'm too tired to cook" is read as if someone tired I
 - [ ] Say who the owner is when a selector holds one: "my sister", "Tom's dog". The story checker needs it
-- [ ] Teach the rules about sentences with more than one clause: "While she...", "if you...", "..., and Alice looked".
-      Check on a new draw from the book (another seed), as the first one has been looked at
+- [x] Sentences with more than one action: "While she...", "if you...", "..., and Alice looked" (2027-01-02)
+- [ ] Check that on a new random draw from the book (another seed). It needs the book downloaded again: ask Matthew
+- [ ] Blocks inside What for "I think it's broken", and for "so fast that he fell"
 - [ ] "Its" and "their" should follow when who changes
 - [ ] Suggest words for a gap
 - [ ] Search a book with a gap in the sentence

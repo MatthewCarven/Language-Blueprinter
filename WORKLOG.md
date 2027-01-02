@@ -210,3 +210,41 @@ Matthew: "don't" is a reverse action, and "not" inverts the term. That's the sam
 
 Still wrong: "ain't" stays one word, because it can be "am not", "is not" or "are not". It does carry the mark. In "Not every dog
 barks", "not" is marked but called a verb modifier, though it belongs to "every".
+
+### More than one action
+"I'm tired and it's cold" used to have one action and "tired and it is cold" as its what. Now each action is a **clause** with
+blocks of its own, joined by Matthew's link.
+
+- **Side by side**: "and", "but", "or", "so", or a comma. Each action gets its own row: "I'm tired" / "and it's cold".
+- **Leaning**: "because it's raining" is still a Why block of "she's late", but now it has blocks inside. "When", "before",
+  "while", "after" and the like become When, and "I wonder if..." becomes What.
+- Two new blocks (Claude's, not confirmed): **If**, because "if it rains" isn't a time or a reason, and **Link**, for the joining
+  word.
+- **A shared who**: in "he ran and jumped" the second row shows a faint "He". `clausesOf` says which clause the who is in.
+- Words change in the right clause. "He runs and jumps" with "they" gives "They run and jump", and moving "ran" to later gives
+  "He will run and jump". In "I'm tired and it's cold", each half changes alone.
+- **Fixing a join by hand**: put a word in the Link block to start a new action there. Take it out to join the two again.
+  Blocks fixed by hand in those two actions are worked out again, and the others stay.
+
+How it works: every joining word and comma is a candidate. Both sides are tried as clauses, and the cut only counts if each has a
+verb that fits its subject. That's why "bread and milk", "Tom and Ben ran" and "I want to eat and sleep" stay whole.
+
+`tests/two-actions.json` was marked by hand before the rules were written:
+
+| Sentences | First score | Now |
+|---|---|---|
+| 36 used to write the rules | 35 | 36 |
+| 30 Claude wrote and kept aside | 30 | 30 |
+| 24 from books | 16 | 22 |
+
+- **16 of 24 is the honest score for real writing**, and the 22 isn't: the rules were mended after looking at those misses. The
+  book sentences are quoted from memory, and picked, not drawn at random.
+- The new code was broken on purpose in 53 places. 39 were noticed at first, and tests were added for the other 14.
+- "The exhausted runner" is now read right. That's the one miss among the 25 kept-aside label sentences, so that set isn't unseen
+  any more either.
+
+Still wrong:
+- "He ran so fast that he fell" keeps one action. So does the last part of "I don't know if he's coming but ill wait", as "ill"
+  isn't read as "I'll".
+- "The day when he left was cold" and "After dinner Grandad dozed" (no comma) put words in the wrong block.
+- "I think it's broken" has its second action inside What, with no blocks of its own.

@@ -5,13 +5,18 @@
 //             then use window.Blueprinter.
 // In Node:    const Blueprinter = require('./src/blueprinter.js');
 //
-// A document is { sentences, tail }. A sentence is { words, passive, inverted, existential }. A word is
-//   { before, pre, text, post, label, block, role, part, full, joined }
+// A document is { sentences, tail }. A sentence is { words, clauses }. A clause is one action with everything that goes with
+// it, so "I'm tired and it's cold" has two: { as, sub, of, passive, inverted, existential }.
+//   sub     true if it leans on another clause: "because it's raining"
+//   of      which clause it leans on               as      which block it is of that clause: 'why', or null
+// A word is
+//   { before, pre, text, post, label, block, role, part, full, joined, clause }
 //   before  the space in front of it            label  what kind of word it is (see LABELS)
 //   pre     punctuation stuck to its front      block  which block it's in, or null
 //   post    punctuation stuck to its end        role   'subject', 'verb', 'relative verb' or null, for agreement
 //   part    only there if it was set by hand: what the word does inside its block. partsOf() works out the rest.
 //   full    only there if the word isn't written in full: 'am' for the "'m" in "I'm", 'will' for the "wo" in "won't"
+//   clause  which of the sentence's clauses it's in. Its block is its block inside that clause.
 //   joined  true if the word is stuck to the one before, like that "'m". "I'm" and "don't" are two words each.
 // Joining before + pre + text + post for every word gives back exactly the text that was typed.
 
@@ -30,6 +35,8 @@
     { id: 'when', name: 'When', about: 'a time' },
     { id: 'how', name: 'How', about: 'the way it happens' },
     { id: 'why', name: 'Why', about: 'the reason' },
+    { id: 'if', name: 'If', about: 'what it depends on' },
+    { id: 'link', name: 'Link', about: 'joins one action to another' },
     { id: 'aside', name: 'Extra', about: 'words that could be dropped' },
   ];
   // What the words inside a block do. A block says what job something has in the sentence, and these say what it's made
@@ -81,6 +88,16 @@
     away`);
   const TIME_PREP = set('before after during until till since');
   const CLAUSE_TIME = set('before after until till while when once');
+  // Words that start a clause leaning on another, and which block it becomes. Null means none of them fits.
+  const LEANS = {
+    because: 'why', when: 'when', whenever: 'when', while: 'when', before: 'when', after: 'when', until: 'when', till: 'when',
+    since: 'when', once: 'when', as: 'when', if: 'if', unless: 'if', although: null, though: null, whereas: null,
+  };
+  const leans = k => Object.prototype.hasOwnProperty.call(LEANS, k);
+  const ALSO_BEFORE_NOUNS = set('before after until till since as'); // "before lunch"
+  const WONDERS = set('wonder ask know see check doubt decide care remember forget tell');
+  const FOCUS = set('even only almost not nearly just hardly quite'); // "even Tom left"
+  const CAUSES = set('need want have get see hear like keep find'); // "need my bike repaired and painted"
   const HELP_LIKE = set('help helps helped ask asks asked tell tells told let lets');
   const WH = { where: 'where', when: 'when', why: 'why', how: 'how', what: 'what' };
 
@@ -296,7 +313,7 @@
   // matched up by their letters. If that ever fails, each word is labelled by itself.
   function label(words) {
     const lettered = text => termsOf(text).filter(t => bare(t.text) !== '');
-    const shown = w => w.full || plain(w.text);
+    const shown = w => w.full || (w.text === '&' ? 'and' : plain(w.text));
     const parts = lettered(plain(words.map(w => w.pre + shown(w) + w.post).join(' ')));
     let at = 0;
     let lost = false;
@@ -316,8 +333,8 @@
 
     words.forEach((w, i) => {
       const k = said(w);
-      if (k === 'and' || k === 'or' || k === 'but') w.label = 'C';
-      if (k === 'where' || k === 'when' || k === 'why' || k === 'how') w.label = 'R';
+      if (k === 'and' || k === 'or' || k === 'but' || k === '&') w.label = 'C';
+      if (k === 'where' || k === 'when' || k === 'why' || k === 'how' || (w.label === 'P' && FOCUS.has(k))) w.label = 'R';
       // "No dogs", but not "No, dogs" or "no longer". Also "many dogs" and "all the dogs", but not "more beautiful".
       const next = w.post ? null : words[i + 1];
       if (k === 'stuff' && i > 0 && words[i - 1].label === 'C') w.label = 'N'; // "clothes and stuff"
@@ -327,6 +344,11 @@
           || (next.label === 'J' && k !== 'more' && k !== 'most' && k !== 'much')
           || (next.label === 'D' && k === 'all')) w.label = 'D';
       }
+      // "The exhausted runner": what follows "the" can't be the action.
+      let front = i - 1;
+      while (words[front] && words[front].label === 'R' && !words[front].post) front--;
+      if (w.label === 'V' && !AUX.has(k) && !w.post && words[i + 1] && 'NJ'.includes(words[i + 1].label) && words[front]
+        && ALWAYS_SELECTS.has(said(words[front])) && ['ing', 'past', 'part'].includes(formOf(k))) w.label = 'J';
       if (k === 'her' && w.label === 'D' && !(words[i + 1] && 'NJ'.includes(words[i + 1].label))) w.label = 'O';
     });
   }
@@ -389,8 +411,12 @@
       subject = ws.slice(asked, end);
       i = end;
     } else {
-      // "After dinner, ..." and "Yesterday ..."
-      if (is(i, 'P')) {
+      // "Because of the rain, ...", "After dinner, ..." and "Yesterday ..."
+      if (ws[i] && ws[i].k === 'because' && ws[i + 1] && ws[i + 1].k === 'of') {
+        const end = phraseEnd(i + 2);
+        add('why', ws.slice(i, end));
+        i = end;
+      } else if (is(i, 'P')) {
         const end = phraseEnd(i + 1);
         const list = ws.slice(i, end);
         add(isTime(list) || TIME_PREP.has(ws[i].k) ? 'when' : 'where', list);
@@ -398,6 +424,7 @@
       } else if (i < ws.length && TIME_ALONE.has(ws[i].k) && !is(i + 1, 'V')) add('when', [ws[i++]]);
 
       // Everything up to the main verb, stepping over "that bit me" and "who lives next door".
+      while (is(i, 'R') && i + 1 < ws.length && !is(i + 1, 'JVR') && !FOCUS.has(ws[i].k) && !WH[ws[i].k]) adverb(ws[i++]);
       const from = i;
       while (i < ws.length && ws[i].l !== 'V') {
         if (RELATIVE.has(ws[i].k) && i > from && ws[i - 1].l === 'N') {
@@ -406,13 +433,15 @@
           // In "the dog that bites me", bites goes with dog. In "the dog that I like", like doesn't.
           if (is(i, 'V') && ws.slice(pronoun + 1, i).every(x => x.l === 'R')) ws[i].w.role = 'relative verb';
           // In "the dog that is barking is mine", the second "is" belongs to the dog again. In "that doesn't bite", the
-          // "not" belongs with the rest.
-          for (let main = false; is(i, 'V') ? !(main && AUX.has(ws[i].k)) : is(i, 'R') && AUX.has(ws[i - 1].k) && is(i + 1, 'V'); i++)
+          // "not" belongs with the rest. And in "the man who sings and dances left", only "left" is the man's own.
+          const starts = j => AUX.has(ws[j].k) || ['s', 'past'].includes(formOf(ws[j].k));
+          for (let main = false; is(i, 'V') ? !(main && starts(i)) : is(i, 'R') && AUX.has(ws[i - 1].k) && is(i + 1, 'V'); i++)
             if (is(i, 'V') && !AUX.has(ws[i].k)) main = true;
+          while (is(i, 'C') && is(i + 1, 'V') && ws.slice(i + 2).some(x => x.l === 'V')) i += 2;
         } else i++;
       }
       subject = ws.slice(from, i);
-      while (subject.length > 1 && subject[subject.length - 1].l === 'R') {
+      while (subject.length && subject[subject.length - 1].l === 'R') {
         const x = subject.pop();
         if (NEGATIVE.has(x.k)) action.push(x); else adverb(x);
       }
@@ -424,8 +453,10 @@
       else if (is(i, 'R') && is(i + 1, 'V')) adverb(ws[i++]);
       else break;
     }
+    // "Ran out", but not "ran out of the house" or "was out".
     const startsPhrase = j => is(j, 'DNOJ');
-    if (i < ws.length && action.length && PARTICLE.has(ws[i].k)
+    const startsOf = j => j < ws.length && ws[j].k === 'of';
+    if (i < ws.length && action.length && PARTICLE.has(ws[i].k) && !startsOf(i + 1) && !BE.has(action[action.length - 1].k)
       && (PARTICLE_ALWAYS.has(ws[i].k) || !startsPhrase(i + 1))) action.push(ws[i++]);
 
     const verbs = action.filter(x => x.l === 'V' || AUX.has(x.k));
@@ -452,7 +483,7 @@
         }
         break;
       }
-      if (PARTICLE.has(x.k) && objects().length && !startsPhrase(i + 1)) { action.push(x); i++; continue; }
+      if (PARTICLE.has(x.k) && objects().length && !startsPhrase(i + 1) && !startsOf(i + 1)) { action.push(x); i++; continue; }
       if (x.l === 'P') {
         const end = Math.max(phraseEnd(i + 1), i + 1);
         const list = ws.slice(i, end);
@@ -503,12 +534,209 @@
   function readSentence(text) {
     const words = splitJoined((text.match(/\s*\S+/g) || []).map(makeWord));
     label(words);
-    let shape = group(words);
-    if (!words.some(w => w.role === 'verb')) {
-      const verb = hiddenVerb(words);
-      if (verb) { verb.label = 'V'; shape = group(words); }
+    return { words, clauses: arrange(words, clausesIn(words)) };
+  }
+
+  // Groups the words of one clause, looking harder for a verb if there seems to be none.
+  function groupClause(words) {
+    const shape = group(words);
+    if (words.some(w => w.role === 'verb')) return shape;
+    const verb = hiddenVerb(words);
+    if (!verb) return shape;
+    verb.label = 'V';
+    return group(words);
+  }
+
+  // Gives every word its clause and its block. A cut is { from, link, as, sub }: where the clause starts, and which words
+  // join it to the rest: [from, to].
+  function arrange(words, cuts) {
+    const clauses = cuts.map((cut, n) => {
+      const own = words.slice(cut.from, n + 1 < cuts.length ? cuts[n + 1].from : words.length);
+      const link = cut.link ? words.slice(...cut.link) : [];
+      for (const w of own) w.clause = n;
+      const shape = groupClause(own.filter(w => !link.includes(w)));
+      for (const w of link) { w.block = 'link'; w.role = null; }
+      return Object.assign({ as: cut.as || null, sub: Boolean(cut.sub), of: null }, shape);
+    });
+    return attach(clauses, cuts.map(cut => cut.front));
+  }
+
+  // "When she left, he cried": the first leans on the second. "He cried when she left": the second leans on the first.
+  function attach(clauses, front = []) {
+    if (clauses.length && clauses.every(c => c.sub)) Object.assign(clauses[0], { sub: false, as: null });
+    clauses.forEach((c, n) => {
+      if (!c.sub) { c.of = null; return; }
+      const before = clauses.slice(0, n).map(x => x.sub).lastIndexOf(false);
+      const after = clauses.findIndex((x, m) => m > n && !x.sub);
+      c.of = after >= 0 && (front[n] || before < 0) ? after : before;
+    });
+    return clauses;
+  }
+
+  // ------------------------------------------------------------------------------------------------------- clauses
+
+  // What some words would be as a clause by themselves. Works on copies.
+  function tryOut(list) {
+    const words = list.map(w => Object.assign({}, w, { clause: 0 }));
+    const shape = groupClause(words);
+    const at = words.findIndex(w => w.role === 'verb');
+    const verbs = words.filter(w => w.role === 'verb');
+    const subject = words.filter((w, i) => w.role === 'subject' && (i < at || shape.inverted || shape.existential));
+    return { words, shape, at, verbs, subject, found: list.map((w, i) => (w.label === words[i].label ? null : i)).filter(i => i !== null) };
+  }
+
+  // Whether a verb can carry a clause with this subject: "the dog barks", but not "the dog barking" or "the dog bark".
+  function carries(verb, number) {
+    const k = said(verb);
+    if (MODAL.has(k) || k === 'had' || k === 'did') return true;
+    if (k === 'is' || k === 'has' || k === 'does') return number === '3';
+    if (k === 'am') return number === '1';
+    if (k === 'was') return number !== 'many';
+    if (k === 'are' || k === 'were' || k === 'have' || k === 'do') return number === 'many' || (number === '1' && (k === 'have' || k === 'do'));
+    const forms = formsOf(baseOf(k));
+    return k === forms.past || (k === forms.s ? number === '3' : k === forms.base && number !== '3');
+  }
+
+  // Whether the words from i on are a clause with a subject of their own.
+  function hasOwnSubject(words, i) {
+    const t = tryOut(words.slice(i));
+    if (t.at < 0 || !t.subject.length) return false;
+    if (t.shape.inverted) return carries(t.verbs[0], ownNumber(t.words) || '3') && t.at === 0;
+    const last = t.words.slice(0, t.at).filter(w => w.label !== 'R').pop();
+    if (t.shape.existential) return carries(t.verbs[0], ownNumber(t.words));
+    if (!last || 'PC'.includes(last.label)) return false;
+    for (let j = t.words.indexOf(t.subject[0]); j < t.at; j++) {
+      const w = t.words[j];
+      const previous = t.words[j - 1];
+      if (w.post || leans(said(w)) || said(w) === 'so') return false;
+      // "the dog my brother": two things in a row aren't one subject.
+      if (t.subject[0] !== w && 'NO'.includes(previous.label) && 'DO'.includes(w.label) && !RELATIVE.has(said(w))
+        && !t.words.slice(0, j).some(x => RELATIVE.has(said(x)))) return false;
     }
-    return Object.assign({ words }, shape);
+    return carries(t.verbs[0], ownNumber(t.words));
+  }
+
+  // Whether the words from i on are another action by the same subject: "he ran and jumped", but not "to eat and sleep".
+  function sharesSubject(words, i, left) {
+    while (words[i] && words[i].label === 'R' && !words[i].post && words[i + 1]) i++;
+    const w = words[i];
+    if (!w || w.label !== 'V') return false;
+    const main = left.verbs[left.verbs.length - 1];
+    const lead = said(left.verbs[0]);
+    const all = left.words.filter(x => x.label === 'V');
+    const last = all[all.length - 1];
+    const inside = last && last.role !== 'verb'; // the "eat" in "I want to eat"
+    const k = said(w);
+    const form = formOf(k);
+    if (AUX.has(k)) return true;
+    if (form === 'past' || k === formsOf(baseOf(k)).past) {
+      if (!(inside && CAUSES.has(baseOf(said(main))) && said(last) === formsOf(baseOf(said(last))).part)) return true;
+    }
+    if (inside && formOf(said(last)) === form) return false;
+    if (form === 's') return ownNumber(left.words) === '3';
+    if (form === 'base') return !left.subject.length || MODAL.has(lead) || baseOf(lead) === 'do' || formOf(said(main)) === 'base';
+    return left.verbs.length > 1 && formOf(said(main)) === form;
+  }
+
+  // Where the clause starts that the word at i makes lean on another, after "because", "so that" and the like. 0 if none.
+  function leaningFrom(words, i) {
+    const k = words[i] ? said(words[i]) : '';
+    const next = words[i + 1];
+    const soThat = k === 'so' && next && said(next) === 'that';
+    const body = soThat ? i + 2 : i + 1;
+    if (!(leans(k) || soThat) || words[i].post || !words[body] || words[body].label === 'P') return 0;
+    if (k === 'when' && AUX.has(said(next))) return 0; // "When did you ..."
+    const doing = k !== 'as' && k !== 'if' && words[body].label === 'V' && formOf(said(words[body])) === 'ing'; // "after eating"
+    return doing || hasOwnSubject(words, body) ? body : 0;
+  }
+
+  // Finds where the clauses of a sentence start. A place only counts if there's a whole clause on both sides of it, so "bread
+  // and milk" stays together.
+  function clausesIn(words) {
+    const cuts = [{ from: 0 }];
+    for (let i = 0; i < words.length; i++) {
+      const cut = cuts[cuts.length - 1];
+      const w = words[i];
+      const k = said(w);
+      const next = words[i + 1];
+      if (!next || (cut.link && i < cut.link[1])) continue;
+
+      // "Because it rained". The words in front can belong to it: "even if", "as soon as", "and when".
+      let at = i;
+      if (k === 'as' && i > 1 && /^(soon|long)$/.test(said(words[i - 1])) && said(words[i - 2]) === 'as') at = i - 2;
+      else if (i > cut.from && said(words[i - 1]) === 'even') at = i - 1;
+      const body = leaningFrom(words, i);
+      if (body) {
+        if (at > cut.from && words[at - 1].label === 'C' && !words[at - 1].post) at--;
+        const open = words.slice(cut.from, at);
+        const empty = open.every(x => 'RIC'.includes(x.label));
+        const left = empty ? null : tryOut(open);
+        const asked = left && left.at >= 0 && (k === 'if' || k === 'when') && WONDERS.has(baseOf(said(left.verbs[left.verbs.length - 1])))
+          && !words[at - 1].post && words[at - 1].label !== 'R';
+        const found = { from: at, link: [at, body], as: k === 'so' ? 'why' : asked ? 'what' : LEANS[k], sub: true };
+        if (empty && !cut.link) {
+          // At the front, so there has to be something left for it to lean on.
+          Object.assign(cut, found, { from: cut.from, front: true });
+          i = body - 1;
+          continue;
+        }
+        if (left && left.at >= 0) {
+          cuts.push(Object.assign(found, { front: words[at].label === 'C' }));
+          i = body - 1;
+          continue;
+        }
+      }
+      if (i === cut.from) continue;
+
+      const comma = /[,;:–—-]/.test(words[i - 1].post) || /^[-–—]+$/.test(words[i - 1].text);
+      const join = w.label === 'C' || k === 'so' || k === 'yet';
+      const mainToCome = cut.front && cut.sub;
+      const starts = mainToCome && 'DON'.includes(w.label);
+      if (!join && !comma && !starts) continue;
+      const begin = cut.link ? cut.link[1] : cut.from;
+      if (i <= begin) continue;
+      if (k === 'or' && i === begin + 1 && words[begin].label === 'N' && hasOwnSubject(words, i + 1)) words[begin].label = 'V';
+      const left = tryOut(words.slice(begin, i));
+      if (left.at < 0) continue;
+      const from = join ? i + 1 : i;
+
+      // "Anna sings and dances" and "it turned and rose slowly", when the second verb is taken for a noun. And "Stop or ...".
+      const before = words[i - 1];
+      const then = words[i + 2];
+      if (join && next.label === 'N' && ((before.label === 'V' && !(then && then.label === 'V') && !before.post
+        && formOf(said(before)) === formOf(said(next))) || (then && then.label === 'R' && formOf(said(next)) === 'past'))) next.label = 'V';
+
+      // "So we left", but not "so fast that he fell".
+      const plainly = (k !== 'so' && k !== 'yet') || ('DNO'.includes(next.label) && startsAlone(words, from));
+      const own = plainly && hasOwnSubject(words, from) && !(w.label === 'C' && hiddenThing(words, from, left));
+      const shared = !own && k !== 'so' && k !== 'yet' && !starts && (join || mainToCome || words.slice(from).some(x => x.label === 'C'))
+        && sharesSubject(words, from, left);
+      const order = mainToCome && comma && !own && w.label === 'V' && formOf(k) === 'base'; // "If you see Tom, tell him"
+      if (!own && !shared && !order) continue;
+      if (starts && !comma && !join && (!startsAlone(words, i) || commaLater(words, i))) continue;
+      // Without a comma, a second action stays with the clause it's in: "when he came and saw her".
+      const within = shared && cut.sub && !comma;
+      cuts.push({ from: i, link: join ? [i, i + 1] : null, as: within ? cut.as : null, sub: within, front: within && cut.front });
+      if (join) i++;
+    }
+    // "After dinner Grandad dozed" isn't a clause leaning on nothing.
+    if (cuts.every(c => c.sub) && cuts[0].link && ALSO_BEFORE_NOUNS.has(said(words[cuts[0].link[0]]))) return [{ from: 0 }];
+    return cuts;
+  }
+
+  // In "I bought bread and butter knives", "knives" is only taken for a verb because nothing else could be.
+  function hiddenThing(words, from, left) {
+    return tryOut(words.slice(from)).found.length > 0 && left.words.some(w => w.block === 'what');
+  }
+
+  // Whether the main clause starts at a comma further on: "If you drink from a bottle marked poison, it ...".
+  const commaLater = (words, i) => words.some((w, j) => j > i && words[j - 1].post.includes(',') && w.label !== 'C' && hasOwnSubject(words, j));
+
+  // With no comma, the main clause has to start plainly: "When she left he cried", "As she spoke her foot slipped".
+  function startsAlone(words, i) {
+    const t = tryOut(words.slice(i));
+    if (words[i].label === 'O') return said(words[i]) !== 'you' || AUX.has(said(words[i + 1]));
+    return t.words.indexOf(t.subject[0]) === 0 && !t.subject.some((w, j) => j && 'DO'.includes(w.label) && 'NO'.includes(t.subject[j - 1].label));
   }
 
   // compromise often takes a present-tense verb for a noun: "The cat purrs", "The floors creak". With no verb in sight,
@@ -570,10 +798,32 @@
     return (i ? (w.joined ? '' : ' ') + w.pre : '') + (whole ? inFull(w) : w.text) + (i < words.length - 1 ? w.post : '');
   }).join('');
 
-  // The sentence's blocks as plain text, in full words: { who: 'The old dog', action: 'slept', ... }
+  // Every clause's blocks as plain text, in full words. "She's late because it's raining" gives
+  // [{ as: null, of: null, shares: null, blocks: { who: 'She', action: 'is', what: 'late' } },
+  //  { as: 'why', of: 0, shares: null, blocks: { link: 'because', who: 'it', action: 'is raining' } }]
+  // In "he ran and jumped", the second clause has no who of its own, and 'shares' says which clause has it.
+  function clausesOf(sentence) {
+    return sentence.clauses.map(({ as, of }, n) => {
+      const leader = leaderOf(sentence, n);
+      const blocks = {};
+      for (const w of sentence.words)
+        if (w.clause === n && w.block) blocks[w.block] = (blocks[w.block] ? blocks[w.block] + ' ' : '') + inFull(w);
+      const named = leader !== n && blocks.action && numberOf(sentence, leader) !== null; // nobody is, in "sit down and eat"
+      return { as, of, shares: named ? leader : null, blocks };
+    });
+  }
+
+  // The blocks of the sentence's first main clause: { who: 'She', action: 'is', what: 'late', why: 'because it is raining' }.
+  // Clauses leaning on it are blocks of it. Others, as in "..., and it's cold", are only in clausesOf.
   function blocksOf(sentence) {
-    const blocks = {};
-    for (const w of sentence.words) if (w.block) blocks[w.block] = (blocks[w.block] ? blocks[w.block] + ' ' : '') + inFull(w);
+    const main = sentence.clauses.findIndex(c => !c.sub);
+    if (main < 0) return {};
+    const { link, ...blocks } = clausesOf(sentence)[main].blocks;
+    sentence.clauses.forEach((c, n) => {
+      if (c.of !== main || !c.as) return;
+      const text = sentence.words.filter(w => w.clause === n).map(inFull).join(' ');
+      blocks[c.as] = blocks[c.as] ? blocks[c.as] + ' ' + text : text;
+    });
     return blocks;
   }
 
@@ -599,6 +849,7 @@
     const previous = words[i - 1] && !words[i - 1].post ? i - 1 : -1;
     const afterLink = is(previous, 'P') && words[previous].block !== 'action';
 
+    if (w.block === 'link') return 'link';
     if (w.label === 'I' || (w.block === 'aside' && (FILLER_START.has(k) || FILLER_END.includes(k)))) return 'filler';
     if ((k === 'at' && at(next) === 'all') || (k === 'all' && at(previous) === 'at')) return 'modifier';
     // "A lot of dogs" says how many dogs.
@@ -633,11 +884,11 @@
     }
   }
 
-  // Neighbouring words that share a block, in sentence order: [{ block, from, to }], 'to' not included.
-  const runsOf = sentence => sentence.words.reduce((runs, { block }, i) => {
+  // Neighbouring words that share a block and a clause, in sentence order: [{ block, clause, from, to }], 'to' not included.
+  const runsOf = sentence => sentence.words.reduce((runs, { block, clause }, i) => {
     const last = runs[runs.length - 1];
-    if (last && last.block === block) last.to = i + 1;
-    else runs.push({ block, from: i, to: i + 1 });
+    if (last && last.block === block && last.clause === clause) last.to = i + 1;
+    else runs.push({ block, clause, from: i, to: i + 1 });
     return runs;
   }, []);
 
@@ -662,8 +913,19 @@
 
   // Who the verb has to agree with: '1' for I, '3' for he or the dog, 'many' for we, you or the dogs. Null when there's
   // nobody, as in "Close the door".
-  function numberOf(sentence) {
-    const all = sentence.words.filter(w => w.role === 'subject' || w.role === 'relative verb');
+  function numberOf(sentence, n) {
+    const words = sentence.words.filter(w => w.clause === n);
+    const own = ownNumber(words);
+    if (own !== null || !words.some(w => w.role === 'verb')) return own;
+    // "He runs and jumps": the second verb has the same subject as the first.
+    for (let m = n - 1; m >= 0; m--) if (sentence.clauses[m].sub === sentence.clauses[n].sub) return numberOf(sentence, m);
+    return null;
+  }
+
+  const numbersOf = sentence => sentence.clauses.map((c, n) => numberOf(sentence, n));
+
+  function ownNumber(words) {
+    const all = words.filter(w => w.role === 'subject' || w.role === 'relative verb');
     let head = [];
     for (const w of all) {
       if (head.length && (w.label === 'P' || w.role === 'relative verb' || RELATIVE.has(lower(w.text)))) break;
@@ -671,7 +933,7 @@
     }
     head = head.filter(w => w.role === 'subject');
     const named = head.filter(w => 'NO'.includes(w.label));
-    if (!named.length) return head.length ? '3' : null;
+    if (!named.length) return !head.length ? null : head.some(w => MANY_WORD.has(said(w))) ? 'many' : '3'; // "the three were"
     if (named.length > 1 && head.some(w => lower(w.text) === 'and')) return 'many';
     const last = named[named.length - 1];
     const k = lower(last.text);
@@ -789,7 +1051,15 @@
         this.settle(i);
         tidyGap(sentence.words, i, gone);
       },
-      done: () => ({ doc: next, also }),
+      done() {
+        // A clause with no words left is gone.
+        const left = sentence.clauses.map((c, n) => n).filter(n => sentence.words.some(w => w.clause === n));
+        if (left.length < sentence.clauses.length) {
+          for (const w of sentence.words) w.clause = left.indexOf(w.clause);
+          sentence.clauses = attach(left.map(n => sentence.clauses[n]), left.map(n => sentence.clauses[n].of > n));
+        }
+        return { doc: next, also };
+      },
     };
   }
 
@@ -805,12 +1075,18 @@
     }
   }
 
-  // Makes the verb match its subject again, if who it agrees with has changed.
+  // Makes the verbs match their subjects again, where who they agree with has changed.
   function agree(change, before) {
-    const { sentence, words } = change;
-    const number = numberOf(sentence);
+    change.sentence.clauses.forEach((c, n) => agreeClause(change, n, before[n]));
+  }
+
+  function agreeClause(change, n, before) {
+    const { sentence } = change;
+    const words = sentence.words.filter(w => w.clause === n);
+    const number = numberOf(sentence, n);
     if (number === null || before === null || number === before) return;
-    const targets = [words.find(w => w.role === 'verb')].concat(words.filter(w => w.role === 'relative verb'));
+    const first = words.find(w => w.role === 'verb');
+    const targets = (first && leansOnHelper(sentence, n) ? [] : [first]).concat(words.filter(w => w.role === 'relative verb'));
     for (const w of targets) {
       if (!w || MODAL.has(said(w))) continue;
       const verb = said(w);
@@ -819,6 +1095,23 @@
       if (!tense || (tense === 'past' && baseOf(verb) !== 'be')) continue;
       change.retext(w, finite(baseOf(verb), tense, number));
     }
+  }
+
+  const verbsOf = (sentence, n) => sentence.words.filter(w => w.clause === n && w.role === 'verb');
+
+  // The clause whose subject this one shares, or itself: 0 for both halves of "he ran and jumped".
+  function leaderOf(sentence, n) {
+    if (ownNumber(sentence.words.filter(w => w.clause === n)) !== null) return n;
+    for (let m = n - 1; m >= 0; m--) if (sentence.clauses[m].sub === sentence.clauses[n].sub) return leaderOf(sentence, m);
+    return n;
+  }
+
+  // Whether its verb follows a helper in the clause before: the "jump" in "he can run and jump".
+  function leansOnHelper(sentence, n) {
+    const leader = leaderOf(sentence, n);
+    const [lead, second] = verbsOf(sentence, leader);
+    const [verb] = verbsOf(sentence, n);
+    return leader !== n && Boolean(lead && second && verb) && AUX.has(said(lead)) && !AUX.has(said(verb));
   }
 
   function fixArticle(change, i) {
@@ -832,12 +1125,13 @@
     const { words } = change;
     const at = words.indexOf(noun);
     let i = at - 1;
-    while (i >= 0 && words[i].block === noun.block && 'JR'.includes(words[i].label)) i--;
-    const d = i >= 0 && words[i].label === 'D' && words[i].block === noun.block ? words[i] : null;
+    const near = w => Boolean(w) && w.block === noun.block && w.clause === noun.clause;
+    while (near(words[i]) && 'JR'.includes(words[i].label)) i--;
+    const d = near(words[i]) && words[i].label === 'D' ? words[i] : null;
     const many = isPlural(lower(noun.text));
     if (!d) {
       const start = i + 1;
-      const bareNoun = !(words[i] && words[i].block === noun.block && words[i].label !== 'P');
+      const bareNoun = !(near(words[i]) && words[i].label !== 'P');
       if (addArticle && !many && bareNoun && !isName(noun.text))
         change.insert(start, wantsAn(words[start].text) ? 'an' : 'a', Object.assign({}, words[start], { label: 'D' }));
       return;
@@ -862,7 +1156,7 @@
   function replace(doc, at, from, to, text) {
     const change = begin(doc, at);
     const { sentence, words } = change;
-    const before = numberOf(sentence);
+    const before = numbersOf(sentence);
     const old = words.slice(from, to);
     const typed = splitJoined((text.match(/\S+/g) || []).map(makeWord));
     if (!old.length || (!typed.length && old.length === words.length)) return { doc, also: [] };
@@ -908,6 +1202,7 @@
     const blocks = new Set(old.map(w => w.block));
     for (const w of typed) {
       w.before = w.joined ? '' : ' ';
+      w.clause = first.clause;
       w.block = blocks.size === 1 ? first.block : typed.length === old.length ? old[typed.indexOf(w)].block : first.block;
       w.role = subject ? 'subject' : verb && w.label === 'V' ? 'verb' : typed.length === 1 ? first.role : null;
     }
@@ -931,7 +1226,7 @@
   // Changes "the dog" to "the dogs" or back.
   function setNumber(doc, at, i, many) {
     const change = begin(doc, at);
-    const before = numberOf(change.sentence);
+    const before = numbersOf(change.sentence);
     const w = change.words[i];
     const k = lower(w.text);
     w.text = sameCase(w.text, many ? pluralOf(k) : singularOf(k));
@@ -941,50 +1236,77 @@
     return change.done();
   }
 
-  // Moves the sentence to 'past', 'present' or 'future'. Null when it can't: "can sleep", "Close the door".
-  function setTense(doc, at, tense) {
+  // Moves a clause to 'past', 'present' or 'future', and the clauses that share its subject with it: "he ran and jumped"
+  // becomes "he will run and jump". Null when it can't: "can sleep", "Close the door".
+  function setTense(doc, at, tense, n) {
     const change = begin(doc, at);
+    const { sentence } = change;
+    const leader = leaderOf(sentence, n);
+    const followers = sentence.clauses.map((c, m) => m).filter(m => m !== leader && leaderOf(sentence, m) === leader)
+      .map(m => ({ verb: verbsOf(sentence, m)[0], helped: leansOnHelper(sentence, m) }));
+    const [lead, second] = verbsOf(sentence, leader);
+    const number = numberOf(sentence, leader);
+    // In "he has eaten and slept" and "he is eating and drinking" the helper does all the work.
+    const helper = lead && second && baseOf(said(lead)) !== 'do' && said(lead) !== 'will';
+    const others = []; // what changed outside the clause that was asked for
+    if (!moveClause(change, leader, tense)) return null;
+    if (n !== leader) others.push(...change.also);
+    for (const { verb, helped } of followers) {
+      const already = change.also.length;
+      if (!verb || MODAL.has(said(verb)) || (helped && helper)) continue;
+      const base = baseOf(said(verb));
+      const now = verbsOf(sentence, leader);
+      const plain = tense === 'future' || (now.length > 1 && baseOf(said(now[0])) === 'do');
+      change.retext(verb, plain ? base : finite(base, tense, number));
+      if (verb.clause !== n) others.push(...change.also.slice(already));
+    }
+    return { doc: change.done().doc, also: others };
+  }
+
+  // The same for one clause, with a change that's already being made. False when it can't.
+  function moveClause(change, n, tense) {
     const { sentence, words } = change;
-    const number = numberOf(sentence);
-    const verbs = words.filter(w => w.role === 'verb');
+    const { inverted } = sentence.clauses[n];
+    const number = numberOf(sentence, n);
+    const verbs = verbsOf(sentence, n);
     const first = verbs[0];
-    if (!first || number === null) return null;
+    if (!first || number === null) return false;
     const k = said(first);
-    if (MODAL.has(k)) return null;
+    if (MODAL.has(k)) return false;
     const next = verbs[1];
     const not = said(words[words.indexOf(first) + 1] || { text: '' }) === 'not';
 
     if (k === 'will') {
-      if (tense === 'future') return change.done();
-      if (!next) return null;
+      if (tense === 'future') return true;
+      if (!next) return false;
       const base = baseOf(said(next));
       const i = words.indexOf(first);
       const helper = base === 'be' || (base === 'have' && verbs.length > 2);
       if (helper) {
         // "won't be" to "isn't", "will never have" to "has never". In a question the two are apart: "Will it be".
-        if (sentence.inverted) return null;
+        if (inverted) return false;
         change.retext(first, finite(base, tense, number));
         change.remove(words.indexOf(next));
-      } else if (not || sentence.inverted) {
+      } else if (not || inverted) {
         change.retext(first, finite('do', tense, number));
       } else {
         change.retext(next, finite(base, tense, number));
         change.remove(i);
       }
-      return change.done();
+      return true;
     }
 
     const base = baseOf(k);
-    if (!['s', 'past', 'base'].includes(formOf(k)) && base !== 'be') return null;
+    if (!['s', 'past', 'base'].includes(formOf(k)) && base !== 'be') return false;
     if (tense !== 'future') {
       change.retext(first, finite(base, tense, number));
-      return change.done();
+      return true;
     }
 
     if (base === 'do' && next) {
       change.retext(first, 'will');
     } else if (base === 'be' || (base === 'have' && next)) {
-      if (sentence.inverted) return null;
+      if (inverted) return false;
       change.retext(first, 'will');
       let i = words.indexOf(first) + 1;
       while (words[i] && words[i].label === 'R' && words[i].block === 'action') i++;
@@ -992,10 +1314,11 @@
     } else {
       let i = words.indexOf(first);
       change.retext(first, base);
-      while (i > 0 && words[i - 1].label === 'R' && words[i - 1].role !== 'subject' && words[i - 1].block !== 'aside') i--;
+      while (i > 0 && words[i - 1].clause === n && words[i - 1].label === 'R' && words[i - 1].role !== 'subject'
+        && words[i - 1].block !== 'aside' && words[i - 1].block !== 'link') i--;
       change.insert(i, 'will', first);
     }
-    return change.done();
+    return true;
   }
 
   // The ready-made changes for one word: [{ id, name, text, current, result }]. 'result' is what replace() returns.
@@ -1018,26 +1341,43 @@
       }));
     }
     if (w.role === 'verb') {
-      const group = s => phrase(s.words.filter(x => x.block === 'action' && (x.role === 'verb' || NEGATIVE.has(said(x)))));
+      const group = s => phrase(s.words.filter(x => x.clause === w.clause && x.block === 'action'
+        && (x.role === 'verb' || NEGATIVE.has(said(x)))));
       const now = writeSentence(sentence);
       const options = ['past', 'present', 'future'].map(id => {
-        const result = setTense(doc, at, id);
+        const result = setTense(doc, at, id, w.clause);
         if (!result) return null;
         const after = result.doc.sentences[at];
-        return { id, name: { past: 'before', present: 'now', future: 'later' }[id], text: lower(group(after)),
-          // The option already shows the whole verb, so there's nothing more to report.
-          current: writeSentence(after) === now, result: { doc: result.doc, also: [] } };
+        const shown = lower(group(after));
+        return { id, name: { past: 'before', present: 'now', future: 'later' }[id],
+          // The "jump" in "he will run and jump" is later too.
+          text: id === 'future' && !/^(will|wo)/.test(shown) ? 'will ' + shown : shown,
+          current: writeSentence(after) === now, result };
       }).filter(Boolean);
       return options.length > 1 ? options : [];
     }
     return [];
   }
 
-  // Puts words in a block by hand. Null means no block.
+  // Puts words in a block by hand. Null means no block. A whole clause that leans on another can be put in another of its
+  // blocks. Putting a word in the link block starts a new clause there, and taking it out joins the two clauses.
   function setBlock(doc, at, from, to, block) {
     const change = begin(doc, at);
     const { sentence, words } = change;
-    const firstVerb = words.findIndex(w => w.role === 'verb');
+    const n = words[from].clause;
+    const clause = sentence.clauses[n];
+    const whole = words.every((w, i) => (w.clause === n) === (i >= from && i < to));
+    if (clause.sub && whole && to - from > 1 && block !== 'link') {
+      clause.as = block;
+      return change.done();
+    }
+    const linked = words[from].block === 'link';
+    if (block === 'link' ? !linked : linked) {
+      if (block === 'link') splitAt(sentence, from, to); else joinAt(sentence, n);
+      if (block === 'link' || words.slice(from, to).every(w => w.block === block)) return change.done();
+    }
+
+    const verbs = words.map((w, i) => (w.clause === words[from].clause && w.role === 'verb' ? i : -1)).filter(i => i >= 0);
     for (let i = from; i < to; i++) {
       const w = words[i];
       if (w.block === block) continue;
@@ -1047,10 +1387,51 @@
       if (block === 'action' && !'RP'.includes(w.label)) { w.label = 'V'; w.role = 'verb'; }
       if (block === 'who') {
         if (w.label === 'V') w.label = 'N';
-        if (!(sentence.passive && firstVerb >= 0 && i > firstVerb)) w.role = 'subject';
+        if (!(sentence.clauses[w.clause].passive && verbs.length && i > verbs[0])) w.role = 'subject';
       }
     }
     return change.done();
+  }
+
+  // Groups some of the clauses again after their edges have moved. Blocks fixed by hand in the others stay.
+  function regroup(sentence, n) {
+    const own = sentence.words.filter(w => w.clause === n);
+    const links = own.filter(w => w.block === 'link');
+    Object.assign(sentence.clauses[n], groupClause(own.filter(w => !links.includes(w))));
+  }
+
+  function splitAt(sentence, from, to) {
+    const { words, clauses } = sentence;
+    const n = words[from].clause;
+    const k = said(words[from]);
+    const front = clauses.map((c, m) => c.of > m);
+    const starts = words.findIndex(w => w.clause === n) === from;
+    if (!starts) {
+      words.forEach((w, i) => { if (w.clause > n || (w.clause === n && i >= from)) w.clause++; });
+      clauses.splice(n + 1, 0, {});
+      front.splice(n + 1, 0, false);
+    }
+    const m = starts ? n : n + 1;
+    Object.assign(clauses[m], { sub: leans(k), as: leans(k) ? LEANS[k] : null });
+    for (const w of words.slice(from, to)) { w.block = 'link'; w.role = null; delete w.part; }
+    regroup(sentence, m);
+    if (!starts) regroup(sentence, n);
+    sentence.clauses = attach(clauses, front);
+  }
+
+  function joinAt(sentence, n) {
+    const { words, clauses } = sentence;
+    const front = clauses.map((c, m) => c.of > m);
+    for (const w of words) if (w.clause === n && w.block === 'link') w.block = null;
+    const into = n > 0 ? n - 1 : 0;
+    if (n === 0) Object.assign(clauses[0], { sub: false, as: null });
+    else {
+      for (const w of words) if (w.clause >= n) w.clause--;
+      clauses.splice(n, 1);
+      front.splice(n, 1);
+    }
+    regroup(sentence, into);
+    sentence.clauses = attach(clauses, front);
   }
 
   // Says what words do inside their block, by hand. Their label follows, so a word called a name can be made plural.
@@ -1068,5 +1449,5 @@
   }
 
   return { BLOCKS, PARTS, LABELS, verbForms: word => Object.assign({}, formsOf(baseOf(lower(word)))), read, write, writeSentence,
-    phrase, blocksOf, runsOf, partsOf, partRunsOf, invertsOf, replace, optionsFor, setBlock, setPart };
+    phrase, blocksOf, clausesOf, runsOf, partsOf, partRunsOf, invertsOf, replace, optionsFor, setBlock, setPart };
 });

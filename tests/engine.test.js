@@ -92,6 +92,76 @@ test('joined words are read as the two they stand for', () => {
   ]) assert.deepEqual(B.blocksOf(B.read(text).sentences[0]), want, text);
 });
 
+// 'link | who | action' for each clause, the way two-actions.json writes them.
+const clausesIn = text => B.read(text).sentences.flatMap(s => B.clausesOf(s).map((c, n) => ({
+  join: [s.clauses[n].sub ? c.as || '-' : null, c.blocks.link || ''], who: c.blocks.who || '', action: c.blocks.action || '' })));
+const fits = (got, want) => got.length === want.length && want.every((w, n) => {
+  const [join, who, action] = w.split('|').map(x => x.trim());
+  const [, as, link] = join.match(/^(?:([^:]*):)?(.*)$/);
+  const any = (list, text) => list.split('/').some(x => key(x) === key(text));
+  return (as === undefined ? got[n].join[0] === null : as.split('/').includes(got[n].join[0])) && any(link, got[n].join[1])
+    && any(who === '=' ? '' : who, got[n].who) && any(action, got[n].action);
+});
+
+test('each action in a sentence gets its own blocks', () => {
+  const lists = JSON.parse(fs.readFileSync(path.join(__dirname, 'two-actions.json'), 'utf8'));
+  for (const [name, least] of [['cases', 36], ['fresh', 30], ['book', 22]]) {
+    const misses = lists[name].filter(([text, ...want]) => !fits(clausesIn(text), want)).map(([text]) => text);
+    assert.ok(lists[name].length - misses.length >= least, `${name}: ${lists[name].length - misses.length}\n${misses.join('\n')}`);
+  }
+});
+
+const CLAUSES = [
+  ['He left, and when she came, he hid.', '| He | left', 'when:and when | she | came', '| he | hid'],
+  ['As soon as he left, she smiled.', 'when:As soon as | he | left', '| she | smiled'],
+  ["Even if it rains, we'll go.", 'if:Even if | it | rains', '| we | will go'],
+  ['He whispered so that nobody heard.', '| He | whispered', 'why:so that | nobody | heard'],
+  ['I wonder if it rained.', '| I | wonder', 'what:if | it | rained'],
+  ['After eating, he slept.', 'when:After | | eating', '| he | slept'],
+  ['When he left.', 'When | he | left'],
+  ['I need my bike repaired and painted.', '| I | need'],
+  ['I bought bread and butter knives.', '| I | bought'],
+  ['I saw Tom and Ben run.', '| I | saw'],
+  ['Because of the rain we stayed home.', '| we | stayed'],
+  ['The man who sings slept.', '| The man who sings | slept'],
+  ['The man who sings and dances slept.', '| The man who sings and dances | slept'],
+  ['When he saw the dog the cat ran.', 'when:When | he | saw', '| the cat | ran'],
+  ['When I saw you leave I cried.', 'when:When | I | saw', '| I | cried'],
+  ['If he calls, tell me.', 'if:If | he | calls', '| | tell'],
+  ['He cried when she came and left.', '| He | cried', 'when:when | she | came', 'when:and | = | left'],
+  ['I like the cat and the dog my brother has.', '| I | like'],
+  ['I know Tom and Ben are here.', '| I | know'],
+  ['He slept but the three were awake.', '| He | slept', 'but | the three | were'],
+  ['Anna jumps and skips.', '| Anna | jumps', 'and | = | skips'],
+  ['After dinner Grandad dozed.', '| | dozed'],
+  ['When did she leave?', '| she | did leave'],
+  ['He ran so fast that he fell.', '| He | ran'],
+  ['Suddenly it rained.', '| it | rained'],
+  ['Even Tom left.', '| Even Tom | left'],
+];
+for (const [text, ...want] of CLAUSES)
+  test(`clauses: ${text}`, () => assert.ok(fits(clausesIn(text), want), JSON.stringify(clausesIn(text))));
+
+test('a clause that leans on another is also a block of it', () => {
+  const [s] = B.read("She's late because it's raining, and he's asleep.").sentences;
+  assert.deepEqual(B.blocksOf(s), { who: 'She', action: 'is', what: 'late', why: 'because it is raining' });
+  assert.deepEqual(B.clausesOf(s), [
+    { as: null, of: null, shares: null, blocks: { who: 'She', action: 'is', what: 'late' } },
+    { as: 'why', of: 0, shares: null, blocks: { link: 'because', who: 'it', action: 'is raining' } },
+    { as: null, of: null, shares: null, blocks: { link: 'and', who: 'he', action: 'is', what: 'asleep' } },
+  ]);
+  const shares = text => B.clausesOf(B.read(text).sentences[0]).map(c => c.shares);
+  assert.deepEqual(shares('He ran, jumped and fell.'), [null, 0, 0]);
+  assert.deepEqual(shares('When she came, he ran and hid.'), [null, null, 1]);
+  assert.deepEqual(shares('Close the door and sit down.'), [null, null]);
+  assert.equal(B.read('When she left, he cried.').sentences[0].clauses[0].of, 1);
+  // This because belongs to him leaving.
+  assert.deepEqual(B.blocksOf(B.read('She slept, and he left because it rained.').sentences[0]), { who: 'She', action: 'slept' });
+  // Two actions side by side are still two blocks.
+  assert.deepEqual(B.runsOf(B.read('He ran, jumped and fell.').sentences[0]).map(r => r.block), ['who', 'action', 'action', 'link', 'action']);
+  assert.equal(B.blocksOf(B.read('He ran out of the house.').sentences[0]).where, 'out of the house');
+});
+
 test('a phrase with no action is not given one', () => {
   for (const text of ['The kitchen table', 'the old dog', 'A cup of tea', 'hello there my friend', 'Good morning', 'Tom Smith'])
     assert.equal(B.blocksOf(B.read(text).sentences[0]).action, undefined, text);
@@ -139,6 +209,8 @@ const PARTS = [
   ['I came from there.', 'n a l n'],
   ['It was a brutally honest answer.', 'n a s v v n'],
   ['Tom’s dog sleeps.', 's n a'],
+  ['The extraordinarily complicated machine stopped.', 's v v n a'],
+  ['The broken old chair fell.', 's v v n a'],
   ['Where did he go?', 'm a n a'],
   ['He knows where she went.', 'n a l n a'],
 ];
@@ -226,6 +298,20 @@ const SWAPS = [
   ['There is a spider in the bath.', 'spider', 'spiders', 'There are some spiders in the bath.'],
   ['The dog can sleep.', 'dog', 'dogs', 'The dogs can sleep.'],
   ['The dog likes the cat.', 'cat', 'cats', 'The dog likes the cats.'],
+  // Each verb follows its own subject, and a shared subject has more than one verb.
+  ['He runs and jumps.', 'He', 'They', 'They run and jump.'],
+  ['They run and jump.', 'They', 'He', 'He runs and jumps.'],
+  ['He can run and jump.', 'He', 'They', 'They can run and jump.'],
+  ['They can run and jump.', 'They', 'He', 'He can run and jump.'],
+  ['The dog barks and the cat sleeps.', 'dog', 'dogs', 'The dogs bark and the cat sleeps.'],
+  ['The dog barks and the cat sleeps.', 'cat', 'cats', 'The dog barks and the cats sleep.'],
+  ["I'm tired and it's cold.", 'I', 'she', "She's tired and it's cold."],
+  ["She's late because it's raining.", 'She', 'They', "They're late because it's raining."],
+  ['When she sleeps, he reads.', 'she', 'they', 'When they sleep, he reads.'],
+  ['When she sleeps, he reads.', 'he', 'they', 'When she sleeps, they read.'],
+  ["She's tired and it's cold.", 'and', 'but', "She's tired but it's cold."],
+  ['He ran and jumped.', 'and jumped', '', 'He ran.'],
+  ['The man who lives here sings and dances.', 'man', 'men', 'The men who live here sing and dance.'],
   // Joined words stay joined where they can, and are written in full where they can't.
   ["I'm cleaning the house.", 'I', 'she', "She's cleaning the house."],
   ["I'm cleaning the house.", 'I', 'they', "They're cleaning the house."],
@@ -305,6 +391,7 @@ const PICKS = [
   ['The old dog sleeps by the fire.', 'fire', 'many', 'The old dog sleeps by the fires.'],
   ['A dog sleeps.', 'dog', 'many', 'Some dogs sleep.'],
   ['Dogs sleep.', 'Dogs', 'one', 'A dog sleeps.'],
+  ['I bought that, dogs were sold.', 'dogs', 'one', 'I bought that, a dog was sold.'],
   ['My children are loud.', 'children', 'one', 'My child is loud.'],
   ['Three cups were on the table.', 'cups', 'one', 'One cup was on the table.'],
   ['The dog sleeps.', 'sleeps', 'past', 'The dog slept.'],
@@ -332,6 +419,19 @@ const PICKS = [
   ['I left the house.', 'left', 'present', 'I leave the house.'],
   ['The dog bit me.', 'bit', 'present', 'The dog bites me.'],
   ["I'm tired.", 'am', 'past', 'I was tired.'],
+  ['He ran and jumped.', 'ran', 'future', 'He will run and jump.'],
+  ['He ran and jumped.', 'ran', 'present', 'He runs and jumps.'],
+  ['He ran and jumped.', 'jumped', 'present', 'He runs and jumps.'],
+  ['He ran and jumped.', 'jumped', 'future', 'He will run and jump.'],
+  ['They will run and jump.', 'run', 'past', 'They ran and jumped.'],
+  ["He won't run and jump.", 'run', 'past', "He didn't run and jump."],
+  ['He is eating and drinking.', 'eating', 'past', 'He was eating and drinking.'],
+  ['He has eaten and slept.', 'has', 'past', 'He had eaten and slept.'],
+  ['He ran and was caught.', 'ran', 'future', 'He will run and be caught.'],
+  ["I'm tired and it's cold.", 'is', 'past', "I'm tired and it was cold."],
+  ["I'm tired and it's cold.", 'am', 'past', "I was tired and it's cold."],
+  ['She opened the door and never smiled.', 'opened', 'future', 'She will open the door and never smile.'],
+  ['When she left, he cried.', 'left', 'present', 'When she leaves, he cried.'],
   ["I won't be late.", 'will', 'present', 'I am not late.'],
   ["I don't like it.", 'do', 'past', "I didn't like it."],
   ["I don't like it.", 'like', 'future', "I won't like it."],
@@ -391,6 +491,10 @@ test('it says what else it changed, and not what you changed yourself', () => {
   const option = (word, id) => B.optionsFor(doc, 0, find(doc, word)).find(o => o.id === id);
   assert.deepEqual(option('dog', 'many').result.also, [{ from: 'sleeps', to: 'sleep' }]);
   assert.equal(option('sleeps', 'future').text, 'will sleep');
+  const both = B.read('He ran and jumped.');
+  const later = word => B.optionsFor(both, 0, find(both, word)).find(o => o.id === 'future');
+  assert.deepEqual([later('ran').text, later('ran').result.also], ['will run', [{ from: 'jumped', to: 'jump' }]]);
+  assert.deepEqual([later('jumped').text, later('jumped').result.also], ['will jump', [{ from: 'ran', to: 'run' }, { from: '', to: 'will' }]]);
   assert.deepEqual(option('sleeps', 'future').result.also, []);
 });
 
@@ -436,6 +540,32 @@ test('a block fixed by hand stays fixed while other sentences change', () => {
   assert.equal(B.write(more), text + ' Dogs sleep.');
   assert.deepEqual(B.blocksOf(more.sentences[0]), want);
   assert.deepEqual(B.blocksOf(more.sentences[1]), { who: 'Dogs', action: 'sleep' });
+});
+
+test('a join can be made, moved and undone by hand', () => {
+  const shape = doc => B.clausesOf(doc.sentences[0]).map(c => `${c.as || ''}:${c.blocks.link || ''}|${c.blocks.who || ''}|${c.blocks.action || ''}`);
+  let doc = B.read("I'm tired and it's cold.");
+  const text = B.write(doc);
+  assert.deepEqual(shape(doc), [':|I|am', ':and|it|is']);
+  // Out of the link block: one clause again.
+  const one = B.setBlock(doc, 0, 3, 4, 'aside').doc;
+  assert.equal(one.sentences[0].clauses.length, 1);
+  assert.equal(one.sentences[0].words[3].block, 'aside');
+  // And back.
+  assert.deepEqual(shape(B.setBlock(one, 0, 3, 4, 'link').doc), [':|I|am', ':and|it|is']);
+  assert.equal(B.write(one), text);
+
+  // A whole clause can be another block of the one it leans on.
+  doc = B.read("She's late since it's raining.");
+  assert.deepEqual(shape(doc), [':|She|is', 'when:since|it|is raining']);
+  doc = B.setBlock(doc, 0, 3, 7, 'why').doc;
+  assert.deepEqual(shape(doc), [':|She|is', 'why:since|it|is raining']);
+  assert.equal(B.blocksOf(doc.sentences[0]).why, 'since it is raining');
+
+  // The clause it leaned on is taken out.
+  doc = B.replace(B.read("She's late because it's raining."), 0, 0, 3, '').doc;
+  assert.equal(B.write(doc), "Because it's raining.");
+  assert.deepEqual(shape(doc), [':Because|it|is raining']);
 });
 
 test('after fixing a block, the verb knows who it belongs to', () => {

@@ -15,8 +15,10 @@ Each word has a label saying what it does inside its block:
 Type a sentence and see what each part is doing. Click a word to swap it, and the rest of the sentence keeps up: change
 "dog" to "dogs" and "sleeps" becomes "sleep". If a block or a label is wrong, click it and choose the right one.
 
-**Status: first version.** It works best on short sentences with one action. Longer ones, such as "While she was looking
-at it, it vanished", often come out wrong.
+Each action gets its own blocks. "I'm tired and it's cold" is two rows, and in "She's late because it's raining", the **Why**
+block has blocks inside it.
+
+**Status: early version.** Short sentences mostly come out right. Long ones, like those in books, are less reliable.
 
 Joined words count as two, so "I'm tired" is I / am / tired, and "don't" is do / not. Your text stays as you typed it.
 Words that turn the meaning around, such as "no", "not" and "never", are marked **inverts**.
@@ -47,6 +49,7 @@ Download the folder and open `index.html`. There's nothing to install, and nothi
 const Blueprinter = require('./src/blueprinter.js');
 const doc = Blueprinter.read('The old dog sleeps by the fire.');
 Blueprinter.blocksOf(doc.sentences[0]); // { who: 'The old dog', action: 'sleeps', where: 'by the fire' }
+Blueprinter.clausesOf(doc.sentences[0]); // the blocks of every action, when there's more than one
 Blueprinter.partsOf(doc.sentences[0]); // ['selector', 'variation', 'name', 'action', 'link', 'selector', 'name']
 Blueprinter.write(Blueprinter.replace(doc, 0, 2, 3, 'dogs').doc); // 'The old dogs sleep by the fire.'
 ```

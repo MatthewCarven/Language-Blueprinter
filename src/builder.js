@@ -145,10 +145,14 @@
           return b;
         })));
 
-      const current = all.every(w => w.block === all[0].block) ? all[0].block : undefined;
+      // A whole action that leans on another is one block of it, but it can't be its action or its link.
+      const { as, sub } = doc.sentences[at].clauses[all[0].clause];
+      const nested = sub && all.length > 1 && all.length === doc.sentences[at].words.filter(w => w.clause === all[0].clause).length;
+      const current = nested ? as : all.every(w => w.block === all[0].block) ? all[0].block : undefined;
       const blocks = el('div', { className: 'lb-row' },
         el('span', { className: 'lb-row-name' }, 'Block'),
-        el('div', { className: 'lb-chips' }, ...[...B.BLOCKS, { id: null, name: 'No block', about: 'doesn’t belong in any of them' }].map(b => {
+        el('div', { className: 'lb-chips' }, ...[...B.BLOCKS, { id: null, name: 'No block', about: 'doesn’t belong in any of them' }]
+          .filter(b => !nested || (b.id !== 'action' && b.id !== 'link')).map(b => {
           const chip = button(b.name, 'lb-chip lb-tint', () => (b.id === current ? close(true)
             : apply(B.setBlock(doc, at, from, to, b.id), `Put ${quote(old)} in ${quote(b.name)}.`)), b.id === current);
           chip.dataset.block = b.id || 'none';
@@ -173,9 +177,48 @@
       return node;
     }
 
+    // One row for each main action, with the actions that lean on it as blocks of blocks.
     function drawSentence(sentence, at) {
-      const row = el('div', { className: 'lb-blocks' });
+      const rows = new Map();
+      const nests = new Map();
+      const placeFor = n => {
+        const { as, of } = sentence.clauses[n];
+        const main = of !== null && as ? of : n;
+        if (!rows.has(main)) rows.set(main, el('div', { className: 'lb-blocks' }));
+        if (main === n) return rows.get(main);
+        if (!nests.has(n)) {
+          const from = sentence.words.findIndex(w => w.clause === n);
+          const to = from + sentence.words.filter(w => w.clause === n).length;
+          const whole = open && open.at === at && open.from === from && open.to === to;
+          const name = button(nameOf(as), 'lb-name', () => toggle(at, from, to));
+          name.title = 'Change this whole block';
+          name.setAttribute('aria-label', `${nameOf(as)} block: ${textOf(at, from, to)}`);
+          name.setAttribute('aria-expanded', String(Boolean(whole)));
+          const inner = el('div', { className: 'lb-blocks' });
+          const nest = el('div', { className: 'lb-block lb-nest lb-tint' + (whole ? ' lb-open' : '') }, name, inner);
+          nest.dataset.block = as;
+          rows.get(main).append(nest);
+          nests.set(n, inner);
+        }
+        return nests.get(n);
+      };
+      const clauses = B.clausesOf(sentence);
+      // In "he ran and jumped", a faint "He" says who jumped.
+      const drawShared = n => {
+        const theirs = sentence.words.filter(w => w.clause === clauses[n].shares);
+        const block = theirs.find(w => w.role === 'subject').block;
+        const who = B.phrase(theirs.filter(w => w.block === block));
+        const ghost = el('div', { className: 'lb-block lb-tint lb-shared', title: 'The same as before' },
+          el('div', { className: 'lb-name' }, nameOf(block)), el('div', { className: 'lb-words' }, who));
+        ghost.dataset.block = block || 'none';
+        placeFor(n).append(ghost);
+      };
+      const shared = new Set();
       for (const run of B.runsOf(sentence)) {
+        if (clauses[run.clause].shares !== null && run.block !== 'link' && !shared.has(run.clause)) {
+          shared.add(run.clause);
+          drawShared(run.clause);
+        }
         const whole = open && open.at === at && open.from === run.from && open.to === run.to && run.to - run.from > 1;
         const name = button(nameOf(run.block), 'lb-name', () => toggle(at, run.from, run.to));
         name.title = 'Change this whole block';
@@ -202,10 +245,10 @@
         }
         const block = el('div', { className: 'lb-block lb-tint' + (whole ? ' lb-open' : '') }, name, words);
         block.dataset.block = run.block || 'none';
-        row.append(block);
+        placeFor(run.clause).append(block);
       }
       const unsure = sentence.words.length > 1 && !sentence.words.some(w => w.block === 'action');
-      return el('section', { className: 'lb-sentence' }, row,
+      return el('section', { className: 'lb-sentence' }, ...rows.values(),
         unsure ? el('p', { className: 'lb-hint' },
           'I can’t find the action in this one. If there is one, click the word and choose Action.') : null,
         open && open.at === at ? panel() : null);
