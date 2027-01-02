@@ -21,10 +21,12 @@
 - [x] Measure it: a set of sentences with known right blocks, and how many it gets (`npm test`)
 
 ## After that
-- [ ] Show what each block is made of: selector, variation, name, action, verb modifier (Matthew's labels, 2027-01-02).
-      Claude suggests adding "link" for words like "over" and "with". See WORKLOG.md
-- [ ] "No" in "No dogs jump" is labelled as filler. It should be a selector, but "No, dogs jump" is right as it is
-- [ ] Add test sentences with "very", "too" and "no" in them, and with owners ("Tom's dog")
+- [x] Show what each block is made of: selector, variation, name, action, verb modifier (Matthew's labels), plus link and
+      filler (2027-01-02)
+- [x] "No" in "No dogs jump" is a selector, not filler (2027-01-02)
+- [x] Test sentences with "very", "too" and "no" in them, and with owners ("Tom's dog") (2027-01-02)
+- [ ] **"I'm tired", "It's cold" and "She's late" have no action**, because the verb is stuck to "I'm". Split such words in two
+- [ ] Say who the owner is when a selector holds one: "my sister", "Tom's dog". The story checker needs it
 - [ ] Teach the rules about sentences with more than one clause: "While she...", "if you...", "..., and Alice looked".
       Check on a new draw from the book (another seed), as the first one has been looked at
 - [ ] "Its" and "their" should follow when who changes

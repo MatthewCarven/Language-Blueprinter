@@ -146,3 +146,31 @@ What the labels need (Claude's suggestions, not confirmed):
   a hole in the test sets.
 
 Found on the way: "no" in "No dogs jump over the fence" is labelled as filler. It should be a selector.
+
+### Built
+Matthew said go, with "link" added and the "no" mistake fixed. Each word on the page now has its label under it, and
+neighbours with the same label share one, as in Matthew's drawing. Clicking a word lets you change its label.
+
+How it works:
+- `partsOf` in `src/blueprinter.js` works the labels out from what the engine already knew, each time the sentence is drawn.
+  A label fixed by hand is kept with the word, including when the word is swapped for another one.
+- Matthew's names, shortened: Selector, Variation, Name, Action, Verb modifier. Claude added Link and Filler.
+- "Very" and "too" take the label of the word they strengthen, so "very old" is one variation.
+- "Yesterday", with no link or selector, is a verb modifier. "There" in "There is a spider" counts as a name.
+- "No dogs" is now a selector and a name. That also fixed blocks: "There is no milk" used to put "no" in How.
+
+How well it does, against labels Claude marked by hand before writing the rules (`tests/word-parts.json`):
+
+| Sentences | Words right | Whole sentences right |
+|---|---|---|
+| The two test sets and the new cases, used to write the rules | 474 of 478 | 78 of 80 |
+| 25 new ones the rules weren't written from | 171 of 172 | 24 of 25 |
+| *Alice in Wonderland*, not used for the rules either | 260 of 264 | 21 of 24 |
+
+- Read these as a little generous. Claude wrote all but the Alice sentences and did all the marking, two answers were
+  allowed where either made sense, and Claude had seen how compromise labels the Alice words before marking them.
+- On Alice a right label is easier than a right block: who and action come out right in 17 of 24.
+- The new code was broken on purpose in 21 places. 19 were noticed, and a test was added that catches the other two.
+
+Found on the way: **"I'm tired", "It's cold" and "She's late" have no action.** The verb is stuck to "I'm" and the engine
+keeps that as one word. Not new, but these are everyday sentences. It's on the todo list.

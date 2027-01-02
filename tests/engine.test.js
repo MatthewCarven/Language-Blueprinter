@@ -75,6 +75,63 @@ test('a phrase with no action is not given one', () => {
     assert.equal(B.blocksOf(B.read(text).sentences[0]).action, undefined, text);
 });
 
+// ---------------------------------------------------------------------------------------- what a block is made of
+
+const LETTER = { selector: 's', variation: 'v', name: 'n', action: 'a', modifier: 'm', link: 'l', filler: 'f' };
+const partsIn = text => B.read(text).sentences.flatMap(s => B.partsOf(s)).map(p => LETTER[p]).join(' ');
+
+test('words get the right label', () => {
+  const marked = JSON.parse(fs.readFileSync(path.join(__dirname, 'word-parts.json'), 'utf8'));
+  const book = name => load(name).map(s => [s.text, marked[name][s.id]]);
+  // The fewest words that may be right, and how many there are.
+  for (const [name, list, least, all] of [
+    ['cases', marked.cases, 116, 117], ['first', book('sentences.json'), 189, 192], ['second', book('sentences-fresh.json'), 169, 169],
+    ['fresh', marked.fresh, 171, 172], ['alice', book('sentences-alice.json'), 260, 264],
+  ]) {
+    let count = 0;
+    const misses = [];
+    for (const [text, marks] of list) {
+      const got = partsIn(text).split(' ');
+      const want = marks.split(' ');
+      assert.equal(got.length, want.length, text);
+      count += want.length;
+      want.forEach((w, i) => { if (!w.split('/').includes(got[i])) misses.push(`${text} [${i + 1}: ${got[i]}, not ${w}]`); });
+    }
+    assert.equal(count, all, name);
+    assert.ok(count - misses.length >= least, `${name}: ${count - misses.length} of ${count}\n${misses.join('\n')}`);
+  }
+});
+
+const PARTS = [
+  ['All the dogs sleep.', 's s n a'],
+  ['Most of the dogs sleep.', 'n l s n a'],
+  ['More dogs sleep.', 's n a'],
+  ['No two dogs sleep.', 's s n a'],
+  ['No one came.', 's n a'],
+  ['No! Dogs sleep.', 'f n a'],
+  ['He no longer sleeps.', 'n m m a'],
+  ['How many dogs sleep?', 's s n a'],
+  ['He jumped over.', 'n a m'],
+  ['He jumped over the fence.', 'n a l s n'],
+  ['I left it there.', 'n a n m'],
+  ['I came from there.', 'n a l n'],
+  ['It was a brutally honest answer.', 'n a s v v n'],
+  ['Tom’s dog sleeps.', 's n a'],
+  ['Where did he go?', 'm a n a'],
+  ['He knows where she went.', 'n a l n a'],
+];
+for (const [text, want] of PARTS) test(`labels: ${text}`, () => assert.equal(partsIn(text), want));
+
+test('"no" counts things, so it stays in their block', () => {
+  assert.deepEqual(B.blocksOf(B.read('The cat has no milk.').sentences[0]), { who: 'The cat', action: 'has', what: 'no milk' });
+  assert.deepEqual(B.blocksOf(B.read('There are no dogs here.').sentences[0]), { who: 'no dogs', action: 'are', where: 'here' });
+});
+
+test('neighbours with the same label are one run', () => {
+  const [s] = B.read('The quick brown fox jumps.').sentences;
+  assert.deepEqual(B.partRunsOf(s, 1, 4), [{ part: 'variation', from: 1, to: 3 }, { part: 'name', from: 3, to: 4 }]);
+});
+
 // ---------------------------------------------------------------------------------------------------- changing words
 
 const find = (doc, word) => {
@@ -124,6 +181,7 @@ const SWAPS = [
   // Little words in front.
   ['I saw a dog.', 'dog', 'owl', 'I saw an owl.'],
   ['I saw an owl.', 'owl', 'unicorn', 'I saw a unicorn.'],
+  ['There is no spider in the bath.', 'spider', 'spiders', 'There are no spiders in the bath.'],
   ['I saw a dog.', 'dog', 'angry dog', 'I saw an angry dog.'],
   ['I waited a minute.', 'minute', 'hour', 'I waited an hour.'],
   ['This dog barks.', 'dog', 'dogs', 'These dogs bark.'],
@@ -231,6 +289,7 @@ test('a change leaves the old document alone', () => {
   const before = JSON.stringify(doc);
   B.replace(doc, 0, 2, 3, 'dogs');
   B.setBlock(doc, 0, 0, 2, 'how');
+  B.setPart(doc, 0, 0, 2, 'link');
   for (let i = 0; i < 4; i++) B.optionsFor(doc, 0, i);
   assert.equal(JSON.stringify(doc), before);
 });
@@ -259,6 +318,33 @@ test('after fixing a block, the verb knows who it belongs to', () => {
   assert.equal(B.write(B.replace(doc, 0, 0, 1, 'Birds').doc), 'Birds fly like an arrow.');
 });
 
+test('a label fixed by hand stays, and the rest of the sentence uses it', () => {
+  let doc = B.read('The quick fox jumps over the dog.');
+  doc = B.setPart(doc, 0, 4, 5, 'modifier').doc;
+  const now = d => B.partsOf(d.sentences[0]).map(p => LETTER[p]).join(' ');
+  assert.equal(now(doc), 's v n a m s n');
+  assert.equal(now(B.read(B.write(doc) + ' Dogs sleep.', doc)), 's v n a m s n');
+  assert.equal(now(B.replace(doc, 0, 4, 5, 'under').doc), 's v n a m s n');
+  assert.equal(now(B.replace(doc, 0, 2, 3, 'foxes').doc), 's v n a m s n');
+  // Moving it to another block starts it afresh.
+  assert.equal(now(B.setBlock(doc, 0, 4, 5, 'who').doc), 's v n a m s n');
+  assert.equal(B.setBlock(doc, 0, 4, 5, 'who').doc.sentences[0].words[4].part, undefined);
+
+  // Left to itself, "two" with nothing to count is a name.
+  doc = B.read('Two came.');
+  assert.equal(now(doc), 'n a');
+  doc = B.setPart(doc, 0, 0, 1, 'selector').doc;
+  assert.equal(now(doc), 's a');
+  assert.equal(now(B.replace(doc, 0, 0, 1, 'three').doc), 's a');
+
+  // A word called a name can be made plural, and the word put in front of it isn't called one too.
+  doc = B.setPart(B.read('I saw quick.'), 0, 2, 3, 'name').doc;
+  assert.ok(B.optionsFor(doc, 0, 2).length);
+  doc = B.setPart(B.read('Dogs sleep.'), 0, 0, 1, 'name').doc;
+  doc = B.setPart(B.setPart(doc, 0, 0, 1, 'variation').doc, 0, 0, 1, 'name').doc;
+  assert.equal(now(B.optionsFor(doc, 0, 0).find(o => o.id === 'one').result.doc), 's n a');
+});
+
 test('no change anyone can make throws, or leaves odd spaces', () => {
   const texts = ['sentences.json', 'sentences-fresh.json', 'sentences-alice.json'].flatMap(load).map(s => s.text);
   for (const text of texts) {
@@ -268,11 +354,13 @@ test('no change anyone can make throws, or leaves odd spaces', () => {
         ...['', 'owl', 'dogs', 'they', 'very old', 'run', "isn't", '😀', 'I'].map(t => B.replace(doc, at, i, i + 1, t)),
         ...B.optionsFor(doc, at, i).map(o => o.result).filter(Boolean),
         ...[...B.BLOCKS.map(b => b.id), null].map(b => B.setBlock(doc, at, i, i + 1, b)),
+        ...B.PARTS.map(p => B.setPart(doc, at, i, i + 1, p.id)),
       ];
       for (const r of results) {
         const out = B.write(r.doc);
         assert.ok(!/ {2}|^ | $|undefined|null|NaN/.test(out), `${text} [${w.text}] gave "${out}"`);
         assert.equal(B.write(B.read(out)), out);
+        for (const x of r.doc.sentences) for (const p of B.partsOf(x)) assert.ok(LETTER[p], `${out}: ${p}`);
       }
     }));
   }

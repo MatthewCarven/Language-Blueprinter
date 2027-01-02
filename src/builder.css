@@ -54,7 +54,14 @@
 .lb button.lb-name { color: light-dark(oklch(.38 var(--c) var(--h)), oklch(.9 calc(var(--c) * .8) var(--h))); font-size: .85rem; }
 .lb-name:hover { text-decoration: underline; }
 .lb-name:focus-visible { outline-offset: -3px; }
-.lb-words { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .4rem; padding: .35rem .65rem .45rem; font-size: 1.25rem; }
+.lb-words { display: flex; flex-wrap: wrap; align-items: start; gap: .35rem .7rem; padding: .35rem .65rem .45rem; }
+/* The words that share a label, with a line joining them to it. */
+.lb-part { display: flex; flex-direction: column; max-width: 100%; }
+.lb-part-words { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .4rem; font-size: 1.25rem; }
+.lb-part-name {
+  margin-top: .15rem; padding-top: .15rem; font-size: .78rem; line-height: 1.3; color: var(--quiet);
+  border-top: 2px solid light-dark(oklch(.72 var(--c) var(--h)), oklch(.5 var(--c) var(--h)));
+}
 .lb-word { border: 0; background: none; border-radius: 4px; padding: .1rem .2rem; margin: 0 -.2rem; max-width: calc(100% + .4rem); overflow-wrap: anywhere; }
 .lb-tight { padding-right: 0; margin-right: 0; }
 .lb-word:hover { background: light-dark(oklch(.94 calc(var(--c) * .5) var(--h)), oklch(.32 calc(var(--c) * .7) var(--h))); }

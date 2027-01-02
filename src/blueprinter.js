@@ -6,10 +6,11 @@
 // In Node:    const Blueprinter = require('./src/blueprinter.js');
 //
 // A document is { sentences, tail }. A sentence is { words, passive, inverted, existential }. A word is
-//   { before, pre, text, post, label, block, role }
+//   { before, pre, text, post, label, block, role, part }
 //   before  the space in front of it            label  what kind of word it is (see LABELS)
 //   pre     punctuation stuck to its front      block  which block it's in, or null
 //   post    punctuation stuck to its end        role   'subject', 'verb', 'relative verb' or null, for agreement
+//   part    only there if it was set by hand: what the word does inside its block. partsOf() works out the rest.
 // Joining before + pre + text + post for every word gives back exactly the text that was typed.
 
 (function (root, make) {
@@ -28,6 +29,18 @@
     { id: 'how', name: 'How', about: 'the way it happens' },
     { id: 'why', name: 'Why', about: 'the reason' },
     { id: 'aside', name: 'Extra', about: 'words that could be dropped' },
+  ];
+  // What the words inside a block do. A block says what job something has in the sentence, and these say what it's made
+  // of, so "the lazy dog" has the same parts whether it's a who or a where. 'label' is the label a word gets when it's
+  // put in this part by hand.
+  const PARTS = [
+    { id: 'selector', name: 'Selector', about: 'which one, how many or whose: the, three, my, no', label: 'D' },
+    { id: 'variation', name: 'Variation', about: 'what something is like: quick, brown, very old', label: 'J' },
+    { id: 'name', name: 'Name', about: 'what something is called, or a word standing in for it: fox, Tom, she', label: 'N' },
+    { id: 'action', name: 'Action', about: 'what happens, with its helpers: jumps, is, can', label: 'V' },
+    { id: 'modifier', name: 'Verb modifier', about: 'changes the action by itself: quickly, never, yesterday', label: 'R' },
+    { id: 'link', name: 'Link', about: 'joins two things: over, with, and, because', label: 'P' },
+    { id: 'filler', name: 'Filler', about: 'adds nothing to the meaning: um, lol', label: 'I' },
   ];
   const LABELS = {
     N: 'noun or name', V: 'verb or helper', J: 'describing word', R: 'adverb', D: 'a, the, my, this, three',
@@ -71,6 +84,13 @@
     everyone everybody nobody something anything everything nothing`);
   const ONE_WORD = set('a an this that one each every another');
   const MANY_WORD = set('these those two three four five six seven eight nine ten many several few both');
+  const QUANTITY = set('all many much few several more most');
+  const QUANTITY_OF = set('lot lots couple plenty bit');
+  const ALWAYS_SELECTS = set('a an the every my your our their its');
+  const ASKS_WHICH = set('what which whose');
+  // Words that strengthen or weaken the word after them.
+  const DEGREE = set(`very too so really quite rather extremely incredibly almost nearly completely totally absolutely
+    fairly slightly terribly awfully particularly especially perfectly highly far much more most less least as how`);
   const ALWAYS_PLURAL = set('clothes scissors trousers pants jeans shorts people police cattle');
 
   // base, past, past participle. compromise guesses wrongly when handed some of these ("left" gives "lefted"). Purr and
@@ -223,6 +243,15 @@
       const k = lower(w.text);
       if (k === 'and' || k === 'or' || k === 'but') w.label = 'C';
       if (k === 'where' || k === 'when' || k === 'why' || k === 'how') w.label = 'R';
+      // "No dogs", but not "No, dogs" or "no longer". Also "many dogs" and "all the dogs", but not "more beautiful".
+      const next = w.post ? null : words[i + 1];
+      if (k === 'stuff' && i > 0 && words[i - 1].label === 'C') w.label = 'N'; // "clothes and stuff"
+      if (next && ((k === 'no' && lower(next.text) !== 'longer') || QUANTITY.has(k))) {
+        if (next.label === 'V' && /(s|ing)$/.test(lower(next.text)) && !AUX.has(lower(next.text))) next.label = 'N';
+        if (next.label === 'N' || (k === 'no' && 'JRD'.includes(next.label) && !ALWAYS_SELECTS.has(lower(next.text)))
+          || (next.label === 'J' && k !== 'more' && k !== 'most' && k !== 'much')
+          || (next.label === 'D' && k === 'all')) w.label = 'D';
+      }
       if (k === 'her' && w.label === 'D' && !(words[i + 1] && 'NJ'.includes(words[i + 1].label))) w.label = 'O';
     });
   }
@@ -462,16 +491,70 @@
     return blocks;
   }
 
-  // Neighbouring words that share a block, in sentence order: [{ block, from, to }], 'to' not included.
-  function runsOf(sentence) {
-    const runs = [];
-    sentence.words.forEach((w, i) => {
-      const last = runs[runs.length - 1];
-      if (last && last.block === w.block) last.to = i + 1;
-      else runs.push({ block: w.block, from: i, to: i + 1 });
-    });
-    return runs;
+  // What each word does inside its block, one id from PARTS per word. Worked out afresh each time, so it always fits the
+  // sentence as it is now, apart from the ones set by hand.
+  function partsOf({ words }) {
+    const parts = [];
+    // From the end, because "very" takes the part of the word after it.
+    for (let i = words.length - 1; i >= 0; i--) parts[i] = words[i].part || partOf(words, i, parts[i + 1]);
+    return parts;
   }
+
+  function partOf(words, i, nextPart) {
+    const w = words[i];
+    const k = lower(w.text);
+    const at = j => (words[j] ? lower(words[j].text) : '');
+    const is = (j, labels) => Boolean(words[j]) && labels.includes(words[j].label);
+    const next = w.post ? -1 : i + 1; // nothing reaches across a comma
+    const previous = words[i - 1] && !words[i - 1].post ? i - 1 : -1;
+    const afterLink = is(previous, 'P') && words[previous].block !== 'action';
+
+    if (w.label === 'I' || (w.block === 'aside' && (FILLER_START.has(k) || FILLER_END.includes(k)))) return 'filler';
+    if ((k === 'at' && at(next) === 'all') || (k === 'all' && at(previous) === 'at')) return 'modifier';
+    // "A lot of dogs" says how many dogs.
+    if ((QUANTITY_OF.has(k) && at(next) === 'of') || (k === 'of' && QUANTITY_OF.has(at(previous)))
+      || (k === 'a' && QUANTITY_OF.has(at(next)) && at(i + 2) === 'of')) return 'selector';
+
+    if (w.block === 'action' && PARTICLE.has(k)) return 'modifier'; // "Pick it up", "he fell over"
+    if (RELATIVE.has(k) && is(i - 1, 'NO') && !(w.label === 'D' && is(next, 'NJ'))) return 'link'; // "the dog that bit me"
+    if (k === 'there' && w.block !== null && w.role !== 'subject') return afterLink ? 'name' : 'modifier';
+
+    switch (w.label) {
+      case 'D':
+        // "Two dogs came", but "two came".
+        return ALWAYS_SELECTS.has(k) || k.endsWith("'s") || is(next, 'NJD') || (is(next, 'R') && nextPart !== 'modifier')
+          ? 'selector' : 'name';
+      case 'O': return ASKS_WHICH.has(k) && is(next, 'NJ') ? 'selector' : 'name';
+      case 'J': return QUANTITY.has(k) && at(next) === 'of' ? 'name' : 'variation';
+      case 'V': return 'action';
+      case 'C': return 'link';
+      case 'P':
+        // "He fell over" is finished. "He fell over the fence" needs its fence.
+        return w.block === 'action' || (PARTICLE_ALWAYS.has(k) && is(previous, 'V') && at(next) !== 'of')
+          || ((PARTICLE.has(k) || TIME_ADVERB.has(k)) && !words[next]) ? 'modifier' : 'link';
+      case 'N':
+        if (!(TIME_ALONE.has(k) || PLACE_ADVERB.has(k)) || w.role === 'subject') return 'name';
+        return afterLink || is(previous, 'DJ') ? 'name' : 'modifier';
+      default: // adverbs
+        if (DEGREE.has(k) && ['variation', 'modifier', 'selector'].includes(nextPart) && next > 0) return nextPart;
+        if (WH[k]) return AUX.has(at(next)) ? 'modifier' : 'link'; // "Where did you go?", "the place where it was"
+        if (is(previous, 'D') && is(next, 'J')) return 'variation'; // "a brutally honest man"
+        return afterLink && (TIME_ALONE.has(k) || PLACE_ADVERB.has(k)) ? 'name' : 'modifier';
+    }
+  }
+
+  const runs = (list, key) => list.reduce((all, value, i) => {
+    const last = all[all.length - 1];
+    if (last && last[key] === value) last.to = i + 1;
+    else all.push({ [key]: value, from: i, to: i + 1 });
+    return all;
+  }, []);
+
+  // Neighbouring words that share a block, in sentence order: [{ block, from, to }], 'to' not included.
+  const runsOf = sentence => runs(sentence.words.map(w => w.block), 'block');
+  // The same for parts, from one word to another: "quick brown" is one run of variations.
+  const partRunsOf = (sentence, from, to) => runs(partsOf(sentence).slice(from, to), 'part')
+    .map(r => ({ part: r.part, from: r.from + from, to: r.to + from }));
 
   // ------------------------------------------------------------------------------------------------------ changing
 
@@ -549,6 +632,7 @@
       },
       insert(i, text, like) {
         const w = Object.assign({}, like, { before: ' ', pre: '', post: '', text });
+        delete w.part;
         const after = sentence.words[i];
         if (i === 0 && after) {
           w.before = after.before;
@@ -677,6 +761,7 @@
       const w = typed[0];
       const k = lower(w.text);
       w.label = first.label;
+      if (first.part) w.part = first.part;
       if ('NO'.includes(first.label)) w.label = PRONOUN.has(k.replace(/'.*$/, '')) ? 'O' : 'N';
       // Typing "doze" over "slept" means "dozed".
       const tag = labelAlone(w);
@@ -842,6 +927,7 @@
       if (w.block === block) continue;
       w.block = block;
       w.role = null;
+      if (block === 'action' || block === 'who') delete w.part; // their label can change below
       if (block === 'action' && !'RP'.includes(w.label)) { w.label = 'V'; w.role = 'verb'; }
       if (block === 'who') {
         if (w.label === 'V') w.label = 'N';
@@ -851,5 +937,20 @@
     return change.done();
   }
 
-  return { BLOCKS, LABELS, verbForms: word => Object.assign({}, formsOf(baseOf(lower(word)))), read, write, writeSentence, blocksOf, runsOf, replace, optionsFor, setBlock };
+  // Says what words do inside their block, by hand. Their label follows, so a word called a name can be made plural.
+  function setPart(doc, at, from, to, part) {
+    const change = begin(doc, at);
+    const wanted = PARTS.find(p => p.id === part);
+    const now = partsOf(change.sentence);
+    for (let i = from; i < to; i++) {
+      const w = change.words[i];
+      if (now[i] === part) continue;
+      w.part = part;
+      if (!(part === 'name' && w.label === 'O') && !(part === 'link' && w.label === 'C')) w.label = wanted.label;
+    }
+    return change.done();
+  }
+
+  return { BLOCKS, PARTS, LABELS, verbForms: word => Object.assign({}, formsOf(baseOf(lower(word)))), read, write, writeSentence,
+    blocksOf, runsOf, partsOf, partRunsOf, replace, optionsFor, setBlock, setPart };
 });

@@ -6,8 +6,14 @@ Build sentences out of visible blocks.
 |---|---|---|
 | The old dog | sleeps | by the fire |
 
+Each word has a label saying what it does inside its block:
+
+| The | old | dog | sleeps | by | the | fire |
+|---|---|---|---|---|---|---|
+| Selector | Variation | Name | Action | Link | Selector | Name |
+
 Type a sentence and see what each part is doing. Click a word to swap it, and the rest of the sentence keeps up: change
-"dog" to "dogs" and "sleeps" becomes "sleep". If a block is wrong, click it and choose the right one.
+"dog" to "dogs" and "sleeps" becomes "sleep". If a block or a label is wrong, click it and choose the right one.
 
 **Status: first version.** It works best on short sentences with one action. Longer ones, such as "While she was looking
 at it, it vanished", often come out wrong.
@@ -38,6 +44,7 @@ Download the folder and open `index.html`. There's nothing to install, and nothi
 const Blueprinter = require('./src/blueprinter.js');
 const doc = Blueprinter.read('The old dog sleeps by the fire.');
 Blueprinter.blocksOf(doc.sentences[0]); // { who: 'The old dog', action: 'sleeps', where: 'by the fire' }
+Blueprinter.partsOf(doc.sentences[0]); // ['selector', 'variation', 'name', 'action', 'link', 'selector', 'name']
 Blueprinter.write(Blueprinter.replace(doc, 0, 2, 3, 'dogs').doc); // 'The old dogs sleep by the fire.'
 ```
 

@@ -19,6 +19,7 @@
     return b;
   };
   const nameOf = id => (B.BLOCKS.find(b => b.id === id) || { name: 'No block' }).name;
+  const partOf = id => B.PARTS.find(p => p.id === id);
 
   let count = 0;
 
@@ -156,7 +157,17 @@
           return chip;
         })));
 
-      const node = el('div', { className: 'lb-panel' }, form, ready, blocks);
+      const part = all.length === 1 ? B.partsOf(doc.sentences[at])[from] : null;
+      const parts = part === null ? null : el('div', { className: 'lb-row' },
+        el('span', { className: 'lb-row-name' }, 'Label'),
+        el('div', { className: 'lb-chips' }, ...B.PARTS.map(p => {
+          const chip = button(p.name, 'lb-chip', () => (p.id === part ? close(true)
+            : apply(B.setPart(doc, at, from, to, p.id), `Labelled ${quote(old)} as ${quote(p.name)}.`)), p.id === part);
+          chip.title = p.about;
+          return chip;
+        })));
+
+      const node = el('div', { className: 'lb-panel' }, form, ready, blocks, parts);
       node.setAttribute('role', 'group');
       node.setAttribute('aria-label', `Change ${old}`);
       node.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close(true); } });
@@ -172,14 +183,20 @@
         name.setAttribute('aria-label', `${nameOf(run.block)} block: ${textOf(at, run.from, run.to)}`);
         name.setAttribute('aria-expanded', String(Boolean(whole)));
         const words = el('div', { className: 'lb-words' });
-        for (let i = run.from; i < run.to; i++) {
-          const w = sentence.words[i];
-          const on = Boolean(open && open.at === at && open.from === i && open.to === i + 1);
-          const b = button(w.text, 'lb-word' + (w.post ? ' lb-tight' : ''), () => toggle(at, i, i + 1));
-          b.title = B.LABELS[w.label] || '';
-          b.setAttribute('aria-label', w.text);
-          b.setAttribute('aria-expanded', String(on));
-          words.append(el('span', {}, w.pre, b, w.post));
+        // Neighbours with the same label share it: "quick brown" is one Variation.
+        for (const shared of B.partRunsOf(sentence, run.from, run.to)) {
+          const part = partOf(shared.part);
+          const group = el('div', { className: 'lb-part-words' });
+          for (let i = shared.from; i < shared.to; i++) {
+            const w = sentence.words[i];
+            const on = Boolean(open && open.at === at && open.from === i && open.to === i + 1);
+            const b = button(w.text, 'lb-word' + (w.post ? ' lb-tight' : ''), () => toggle(at, i, i + 1));
+            b.setAttribute('aria-label', w.text);
+            b.setAttribute('aria-expanded', String(on));
+            group.append(el('span', {}, w.pre, b, w.post));
+          }
+          words.append(el('div', { className: 'lb-part', title: `${part.name}: ${part.about}` }, group,
+            el('div', { className: 'lb-part-name' }, part.name)));
         }
         const block = el('div', { className: 'lb-block lb-tint' + (whole ? ' lb-open' : '') }, name, words);
         block.dataset.block = run.block || 'none';
